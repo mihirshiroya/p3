@@ -1,17 +1,35 @@
 #!/usr/bin/env bash
-set -eu
+# Run with Bash 4.3+ so either server's failure shuts down its sibling.
+set -euo pipefail
 cd "$(dirname "$0")"
 if [[ -d /workspace/tools/jdk ]]; then
   export JAVA_HOME=/workspace/tools/jdk PATH=/workspace/tools/apache-maven-3.9.11/bin:/workspace/tools/jdk/bin:$PATH
+  export npm_config_cache=${npm_config_cache:-/tmp/npm}
 fi
-if [[ "${1:-}" == postgres ]]; then
-  docker compose up -d --wait
-  export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/resolve SPRING_DATASOURCE_USERNAME=postgres SPRING_DATASOURCE_PASSWORD=local
-else
-  export SPRING_DATASOURCE_URL="jdbc:h2:file:$PWD/backend/resolve;MODE=PostgreSQL"
-fi
-(cd frontend && npm ci && exec npm run dev) &
+case "${1:-h2}" in
+  postgres)
+    docker compose up -d --wait db redis
+    export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/resolve
+    export SPRING_DATASOURCE_USERNAME=postgres SPRING_DATASOURCE_PASSWORD=local
+    export RESOLVE_REDIS=${RESOLVE_REDIS:-redis://localhost:6379}
+    ;;
+  h2) export SPRING_DATASOURCE_URL="jdbc:h2:file:$PWD/backend/resolve;MODE=PostgreSQL" ;;
+  *) echo "Usage: ./dev [postgres|h2]" >&2; exit 2 ;;
+esac
+
+# Install before backgrounding so that an installation failure is visible to the caller.
+(cd frontend && npm ci)
+(cd backend && mvn -B -ntp -DskipTests package)
+export SERVER_PORT=${SERVER_PORT:-8080}
+export API_TARGET=http://127.0.0.1:$SERVER_PORT
+(cd frontend && exec node node_modules/vite/bin/vite.js --port "${WEB_PORT:-5173}") &
 ui=$!
-trap 'kill "$ui" 2>/dev/null || true' EXIT
-cd backend
-mvn spring-boot:run
+(cd backend && exec java -jar target/resolve-1.0.0.jar) &
+api=$!
+cleanup() {
+  kill "$api" "$ui" 2>/dev/null || true
+  wait "$api" "$ui" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+wait -n "$api" "$ui"

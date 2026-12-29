@@ -11,6 +11,10 @@ services:
       interval: 3s
       retries: 20
   redis:
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
     image: redis:7-alpine
     ports: ["127.0.0.1:6379:6379"]
   kafka:

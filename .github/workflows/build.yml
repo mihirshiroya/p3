@@ -1,10 +1,13 @@
 name: Verify
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: bash -n dev && docker compose config --quiet
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '25', cache: maven}
       - uses: actions/setup-node@v4
