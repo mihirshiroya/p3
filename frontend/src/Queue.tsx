@@ -83,7 +83,7 @@ function Case({ ticket }: { ticket: Ticket }) {
       <div>
         {ticket.orderId && <Attachments ticket={ticket}/>}
         {!ticket.assignee && <button disabled={act.isPending} className="primary" onClick={() => act.mutate('claim')}>Claim ticket</button>}
-        {mine && <>
+        {mine && !ticket.approvalId && <>
           <button disabled={act.isPending} onClick={() => act.mutate('resolve')}>Mark resolved</button>
           <button disabled={act.isPending} onClick={() => act.mutate('release')}>Return to AI</button>
         </>}

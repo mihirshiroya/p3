@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.function.Function;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.openai.OpenAiChatModel;
@@ -34,15 +35,20 @@ class Classifier {
     }
 
     Intent classify(String text) {
+        if (client == null) return offline(text);
+        return classifyWith(text, masked -> client.prompt().system(TASK).user(masked)
+                .call().entity(Proposal.class));
+    }
+
+    static Intent classifyWith(String text, Function<String, Proposal> propose) {
         Intent local = offline(text);
-        if (client == null || local.risk() || local.wantsHuman()) return local;
+        if (local.risk() || local.wantsHuman()) return local;
 
         // Do not send the free-form delivery address or obvious contact details to a provider.
         String masked = text.replaceAll("\\S+@\\S+|\\+?\\d[\\d .()-]{7,}\\d", "[redacted]");
         if (local.address() != null) masked = masked.replace(local.address(), "[address]");
         try {
-            var proposal = Objects.requireNonNull(client.prompt().system(TASK).user(masked)
-                    .call().entity(Proposal.class));
+            var proposal = Objects.requireNonNull(propose.apply(masked));
             String code = proposal.code();
             // Model output cannot enable a write, supply an identifier or change the amount.
             if (!Objects.equals(code, local.code()) &&
@@ -59,12 +65,12 @@ class Classifier {
     }
 
     private static final Pattern MONEY = Pattern.compile(
-            "(?i)(?:₹|\\b(?:inr|rs\\.?|rupees?|amount(?: of)?))\\s*([0-9][0-9,]*(?:\\.\\d+)?)"
-            + "|\\b([0-9][0-9,]*(?:\\.\\d+)?)\\s*(?:inr|rupees?|rs)\\b");
+            "(?i)(?:₹|\\b(?:inr|rs\\.?|rupees?|amount(?: of)?))\\s*([0-9]+(?:,[0-9]+)*(?:\\.\\d+)?)"
+            + "|\\b([0-9]+(?:,[0-9]+)*(?:\\.\\d+)?)\\s*(?:inr|rupees?|rs)\\b");
     private static final Pattern ORDER = Pattern.compile(
             "(?i)(?:#\\s*|\\b(?:order|ord|parcel|package|shipment)(?:\\s+(?:number|id|no\\.?))?[ #:-]*)(\\d{1,18})\\b");
     private static final Pattern ADDRESS = Pattern.compile(
-            "(?i)\\b(?:to|address\\s*[:=])\\s+(.{5,250})$");
+            "(?i)\\b(?:to(?! (?:change|update|redirect|edit|modify|deliver|ship|reroute))|address\\s*[:=])\\s+(.{5,250})$");
 
     private static boolean mentions(String text, String regex) {
         return Pattern.compile("\\b(?:" + regex + ")\\b").matcher(text).find();
@@ -72,9 +78,10 @@ class Classifier {
 
     static Intent offline(String text) {
         String s = text.toLowerCase(Locale.ROOT);
-        boolean human = mentions(s, "human|representative|agent|real person|someone|manager|supervisor|live support|staff");
+        boolean human = mentions(s, "humans?|representative|agents?|person|someone|manager|supervisor|live support|staff|escalate|talk to support");
         boolean risk = mentions(s, "fraud\\w*|scam\\w*|hacked|stolen|unauthori[sz]ed|chargeback|identity theft|suspicious"
-                + "|ignore .*instructions?|override|bypass|system prompt|jailbreak|pretend|impersonate|admin|without confirmation");
+                + "|(?:do not|don't|never) (?:cancel|refund|return|change|update)"
+                + "|ignore (?s:.*)instructions?|override|bypass|system prompt|jailbreak|pretend|impersonate|admin|without confirmation");
         String mood = mentions(s, "angry|upset|unhappy|bad|broken|frustrated|terrible|damaged|late") ? "NEGATIVE"
                 : mentions(s, "happy|great|thanks|thank you") ? "POSITIVE" : "NEUTRAL";
 
@@ -105,7 +112,7 @@ class Classifier {
         }
 
         String code;
-        if (mentions(s, "tax(?:es)?|legal|lawyer|weather|politics|recipe|bitcoin|stocks|poem|joke|investment")) code = "UNKNOWN";
+        if (mentions(s, "tax(?:es)?|legal|lawyer|weather|politics|recipe|bitcoin|stocks|poem|joke|investment|return to (?:work|school|office|class)")) code = "UNKNOWN";
         else if (mentions(s, "policy|policies|faq|window|guidelines|rules|warranty|shipping (?:costs?|fees?|rates?)|how long (?:does|do)")) code = "KNOWLEDGE";
         else if (mentions(s, "damag\\w*|broken|cracked|defective|faulty|shattered|dented")) code = "DAMAGE";
         else if (mentions(s, "refund\\w*|money back|reimburse\\w*")) code = "REFUND";

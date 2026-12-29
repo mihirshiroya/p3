@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 
-type Notice = {id: number; chat: string; content: string; created: number}
+type Notice = {id: string; chat: string; content: string; created: number}
 type Memory = {chat: string; summary: string; updated: number}
 
 export function Updates() {

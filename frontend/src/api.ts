@@ -11,9 +11,12 @@ let refreshRequest: Promise<Session | undefined> | undefined
 
 export function refresh() {
   if (!refreshRequest) {
+    const original = useSession.getState().user
     refreshRequest = fetch('/api/v1/auth/refresh', { method: 'POST' })
       .then(async r => r.ok ? await r.json() as Session : undefined)
       .then(user => {
+        if (original !== useSession.getState().user) return undefined
+        if (original && (original.email !== user?.email || original.role !== user?.role)) user = undefined
         useSession.setState({ user })
         return user
       })

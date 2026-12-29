@@ -25,6 +25,7 @@ export function Admin() {
   const error = update.error || policy.error || intents.error || docs.error || users.error
   return <main className="dashboard">
     <h2>Administration</h2>
+    <Evaluations />
     <div className="sticky top-0 bg-white">
       {error && <p role="alert">{error.message}</p>}
       {update.isSuccess && <p className="p-2 text-emerald-800" role="status">Saved {update.variables.path}</p>}
@@ -113,4 +114,35 @@ export function Feedback({ id }: { id: string }) {
       {rate.error && <p role="alert">{rate.error.message}</p>}
     </>}
   </div>
+}
+
+type Run = {
+  id: number; createdAt: string
+  score: {
+    model: string; prompt: string; correct: number; total: number
+    scopePrecision: number; scopeRecall: number; missedSafety: number; failures: number
+  }
+}
+
+function Evaluations() {
+  const path = '/evaluations/runs'
+  const history = useResource<Run[]>(path)
+  const run = useMutation({
+    mutationFn: (live: boolean) => api(path + '?live=' + live, {}),
+    onSuccess: () => history.refetch(),
+  })
+  return <details className="panel">
+    <summary className="cursor-pointer font-semibold">Evaluation lab</summary>
+    <button disabled={run.isPending} onClick={() => run.mutate(false)}>Run offline</button>
+    <button disabled={run.isPending} onClick={() => {
+      if (window.confirm('Send evaluation cases to the configured model? Provider fees may apply.')) run.mutate(true)
+    }}>Run with live model</button>
+    {run.isPending && <p role="status">Scoring test cases…</p>}
+    {(history.error || run.error) && <p role="alert">{(history.error || run.error)?.message}</p>}
+    {history.data?.map(({id, createdAt, score}) => <div className="border-t border-slate-200 py-2" key={id}>
+      <strong>{score.model} · {score.prompt}</strong> · {new Date(createdAt).toLocaleString()}
+      <p>{score.correct}/{score.total} correct · {score.missedSafety} missed safety cases · {score.failures} failures</p>
+      <p>Out-of-scope precision {(100*score.scopePrecision).toFixed(1)}% · Recall {(100*score.scopeRecall).toFixed(1)}%</p>
+    </div>)}
+  </details>
 }
