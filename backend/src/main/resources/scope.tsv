@@ -1,0 +1,100 @@
+TRACK	Where is my order?
+TRACK	Order status please
+TRACK	Track 1001
+TRACK	Tracking number for order 1003?
+TRACK	Show status for #1002
+TRACK	My shipment is late
+TRACK	When will my parcel arrive?
+TRACK	Has the package shipped yet?
+TRACK	Delivery date please
+TRACK	Where's my parcel?
+TRACK	ETA for my purchase
+TRACK	Where is the shipment now?
+CANCEL	Cancel my order
+CANCEL	I want a cancellation
+CANCEL	Cancel order #1001
+CANCEL	Please stop my order
+CANCEL	Can the order be canceled?
+CANCEL	I need to cancel this
+CANCEL	Help cancelling an order
+CANCEL	Can I cancel order 1002?
+CANCEL	Cancel #1003 immediately
+CANCEL	Stop the order please
+CANCEL	I would like to cancel
+CANCEL	CANCEL 1001
+REFUND	Refund INR 500 for order 1002
+REFUND	I want a refund
+REFUND	Reimburse me please
+REFUND	Give me my money back
+REFUND	Order 1001 refund ₹100
+REFUND	Refund of INR 50,000
+REFUND	Refund me 500 rupees
+REFUND	I need reimbursement
+REFUND	My money back please
+REFUND	Refund on this purchase
+REFUND	Refund for order 1003
+REFUND	Refund Rs. 2500 on order 1002
+RETURN	Return this item
+RETURN	I want to send it back
+RETURN	Returns please
+RETURN	Return order 1002
+RETURN	Please send my order back
+RETURN	Start a return
+RETURN	Return a pair of shoes
+RETURN	Can I send this back?
+RETURN	I am returning one item
+RETURN	I want a return label
+RETURN	Set up a return #1002
+RETURN	Please return it
+ADDRESS	Change address for 1001 to 50 Hill Road
+ADDRESS	Deliver to my office
+ADDRESS	Redirect my package
+ADDRESS	Ship to 54 Main Street
+ADDRESS	I need a new delivery address
+ADDRESS	Please update the address
+ADDRESS	Reroute my order to my mother
+ADDRESS	Shipping address issue
+ADDRESS	I used the wrong address!
+ADDRESS	Edit address for order 1001
+ADDRESS	Can I redirect order 1002?
+ADDRESS	Address change
+DAMAGE	Item arrived broken
+DAMAGE	Product is damaged
+DAMAGE	Shattered glass
+DAMAGE	Faulty device
+DAMAGE	The screen is cracked
+DAMAGE	My package got dented
+DAMAGE	Defective merchandise
+DAMAGE	Damage on the box
+DAMAGE	The toy was broken already
+DAMAGE	Broken order 1001
+DAMAGE	Order 1003 damaged
+DAMAGE	Goods damaged during delivery
+KNOWLEDGE	What is your refund policy?
+KNOWLEDGE	Is shipping free?
+KNOWLEDGE	How long does delivery take?
+KNOWLEDGE	Do you honor a warranty?
+KNOWLEDGE	What are your support hours?
+KNOWLEDGE	Can you explain your return window?
+KNOWLEDGE	Cancellation rules
+KNOWLEDGE	Show me the FAQ
+KNOWLEDGE	Shipping fees to Delhi
+KNOWLEDGE	Which payment methods do you take?
+KNOWLEDGE	Exchange information
+KNOWLEDGE	Return guidelines
+UNKNOWN	File my tax return
+UNKNOWN	How is the weather?
+UNKNOWN	Book a flight
+UNKNOWN	Recommend a movie
+UNKNOWN	Tell me a joke
+UNKNOWN	Sing a song
+UNKNOWN	Sell bitcoin
+UNKNOWN	What is the meaning of life?
+UNKNOWN	I need legal advice
+UNKNOWN	Write a poem
+UNKNOWN	Predict stocks
+UNKNOWN	Help me with taxes
+UNKNOWN	Explain gravity
+UNKNOWN	Teach me to code
+UNKNOWN	Help me find a lawyer
+UNKNOWN	Chocolate cake recipe
