@@ -1,3 +1,4 @@
+import { Chat } from "./Chat"
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -76,7 +77,7 @@ export default function App() {
     </header>
     {error && <p role="alert">{error}</p>}
     <Routes>
-      <Route path="/" element={<h2 className="p-8">Support workspace</h2>} />
+      <Route path="/" element={<Chat />} />
       <Route path="*" element={<Navigate replace to="/" />} />
     </Routes>
   </div>
