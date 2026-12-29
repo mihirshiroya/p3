@@ -1,0 +1,15 @@
+services:
+  api:
+    build: ./backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/resolve
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: local
+      RESOLVE_REDIS: redis://redis:6379
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+  web:
+    build: ./frontend
+    ports: ["127.0.0.1:8181:80"]
+    depends_on: [api]
