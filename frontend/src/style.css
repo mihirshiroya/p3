@@ -75,3 +75,6 @@ article.mine { align-self:end }
 .dashboard { width:min(100%,62rem); margin:0 auto; padding:1.5rem; overflow:auto }
 .panel { margin:1rem 0; border:1px solid var(--line); background:white; padding:1rem; border-radius:1rem; display:grid; gap:.75rem }
 .panel input[type=file]::file-selector-button { color:var(--brand); margin-right:1rem; cursor:pointer }
+.case { display:grid; grid-template-rows:auto minmax(0,1fr); min-height:0; min-width:0 }
+.case .panel { margin:1rem; overflow:auto; max-height:37dvh; overflow-wrap:anywhere }
+aside input:not([type=checkbox]) { min-width:10rem }
