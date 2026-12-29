@@ -78,3 +78,8 @@ article.mine { align-self:end }
 .case { display:grid; grid-template-rows:auto minmax(0,1fr); min-height:0; min-width:0 }
 .case .panel { margin:1rem; overflow:auto; max-height:37dvh; overflow-wrap:anywhere }
 aside input:not([type=checkbox]) { min-width:10rem }
+@media(max-width:440px) {
+  header { flex-wrap:wrap }
+  header nav { display:flex; order:3; width:100% }
+  header nav a { flex:1 }
+}
