@@ -1,3 +1,4 @@
+import { Feedback } from "./Admin"
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -102,6 +103,7 @@ export function Thread({ id, staff = false, readOnly = false, onCreated }: {
         disabled={send.isPending} onChange={e => setText(e.target.value)} />
       <button className="primary" disabled={!text.trim() || send.isPending} aria-label="Send"><ArrowUp size={20}/></button>
     </form>}
+    {!staff && id && messages.length > 0 && <Feedback id={id} />}
   </section>
 }
 

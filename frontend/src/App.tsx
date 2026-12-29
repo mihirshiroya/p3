@@ -1,3 +1,4 @@
+import { Admin, Analytics } from "./Admin"
 import { Queue } from "./Queue"
 import { Orders } from "./Orders"
 import { Chat } from "./Chat"
@@ -73,12 +74,17 @@ export default function App() {
   return <div className="shell">
     <header>
       <Brand />
-      <nav><NavLink to="/">{user.role === "CUSTOMER" ? "Support" : "Queue"}</NavLink>{user.role === "CUSTOMER" && <NavLink to="/orders">Orders</NavLink>}</nav>
+      <nav><NavLink to="/">{user.role === "CUSTOMER" ? "Support" : "Queue"}</NavLink>{user.role === "CUSTOMER" && <NavLink to="/orders">Orders</NavLink>}
+        {user.role !== "CUSTOMER" && <NavLink to="/metrics">Metrics</NavLink>}
+        {user.role === "ADMIN" && <NavLink to="/admin">Admin</NavLink>}
+      </nav>
       <span className="ml-auto hidden sm:block truncate">{user.email} · {user.role.toLowerCase()}</span>
       <button onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={18}/></button>
     </header>
     {error && <p role="alert">{error}</p>}
     <Routes>
+      {user.role !== "CUSTOMER" && <Route path="/metrics" element={<Analytics />} />}
+      {user.role === "ADMIN" && <Route path="/admin" element={<Admin />} />}
       {user.role === "CUSTOMER" && <Route path="/orders" element={<Orders />} />}
       <Route path="/" element={user.role === "CUSTOMER" ? <Chat /> : <Queue />} />
       <Route path="*" element={<Navigate replace to="/" />} />

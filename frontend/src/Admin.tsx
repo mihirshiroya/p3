@@ -1,0 +1,116 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from './api'
+
+function useResource<T>(path: string) {
+  return useQuery({queryKey: [path], queryFn: () => api<T>(path)})
+}
+
+type Policy = { humanOnly: boolean; version: number; autoLimit: number; supervisorLimit: number }
+type Intent = { code: string; enabled: boolean; requiredFields: string }
+type Document = { id: number; title: string }
+type User = { email: string; role: string }
+
+export function Admin() {
+  const cache = useQueryClient()
+  const policy = useResource<Policy>('/admin/policies')
+  const intents = useResource<Intent[]>('/admin/intents')
+  const docs = useResource<Document[]>('/admin/documents')
+  const users = useResource<User[]>('/admin/users')
+  const update = useMutation({
+    mutationFn: ({ path, data, method = 'PUT' }: { path: string; data?: unknown; method?: string }) =>
+      api('/admin/' + path, data, method),
+    onSuccess: (_, {path}) => cache.invalidateQueries({queryKey:['/admin/' + path.split('/')[0]]}),
+  })
+  const rules = policy.data
+  const error = update.error || policy.error || intents.error || docs.error || users.error
+  return <main className="dashboard">
+    <h2>Administration</h2>
+    <div className="sticky top-0 bg-white">
+      {error && <p role="alert">{error.message}</p>}
+      {update.isSuccess && <p className="p-2 text-emerald-800" role="status">Saved {update.variables.path}</p>}
+    </div>
+    <fieldset disabled={update.isPending}>
+      {rules && <form key={rules.version} className="panel" onSubmit={e => {
+        e.preventDefault()
+        const fields = new FormData(e.currentTarget)
+        update.mutate({path:'policies', data:{
+          version:rules.version, humanOnly:fields.has('humanOnly'),
+          autoLimit:Number(fields.get('autoLimit')), supervisorLimit:Number(fields.get('supervisorLimit'))
+        }})
+      }}>
+        <h3>Refund policy · version {rules.version}</h3>
+        <label>Automatic limit (INR)<input type="number" name="autoLimit" min="0" required defaultValue={rules.autoLimit}/></label>
+        <label>Supervisor threshold (INR)<input type="number" name="supervisorLimit" min="0" required defaultValue={rules.supervisorLimit}/></label>
+        <label className="flex"><input type="checkbox" name="humanOnly" defaultChecked={rules.humanOnly}/> Route all messages to people</label>
+        <button className="primary">Publish policy</button>
+      </form>}
+      <section className="panel">
+        <h3>Intent registry</h3>
+        <p>Required fields can include orderId, amount and address, separated by commas.</p>
+        {intents.data?.map(item => <form key={item.code} className="grid sm:grid-cols-3 gap-2" onSubmit={e => {
+          e.preventDefault()
+          const fields = new FormData(e.currentTarget)
+          update.mutate({path:'intents/' + item.code,data:{enabled:fields.has('enabled'),requiredFields:fields.get('required')}})
+        }}>
+          <label className="flex items-center"><input type="checkbox" name="enabled" defaultChecked={item.enabled}/>{item.code}</label>
+          <input aria-label={'Required fields for ' + item.code} name="required" defaultValue={item.requiredFields}/>
+          <button>Apply</button>
+        </form>)}
+      </section>
+      <section className="panel">
+        <h3>Knowledge documents</h3>
+        <form onSubmit={e => {
+          e.preventDefault()
+          update.mutate({path:'documents',method:'POST',data:new FormData(e.currentTarget)})
+        }}>
+          <input type="file" accept=".txt" name="file" aria-label="Text document" required/>
+          <button>Upload document</button>
+        </form>
+        {docs.data?.map(doc => <div key={doc.id}>{doc.title}
+          <button onClick={() => {
+            if (window.confirm('Delete ' + doc.title + '?')) update.mutate({path:'documents/' + doc.id,method:'DELETE'})
+          }}>Delete</button>
+        </div>)}
+      </section>
+      <section className="panel">
+        <h3>Account roles</h3>
+        {users.data?.map(user => <form key={user.email} className="grid sm:grid-cols-3 gap-2 items-center" onSubmit={e => {
+          e.preventDefault()
+          const role = new FormData(e.currentTarget).get('role')
+          if (window.confirm('Set ' + user.email + ' to ' + role + '?')) update.mutate({path:'users',data:{email:user.email,role}})
+        }}>
+          <span className="break-all">{user.email}</span>
+          <select name="role" aria-label={'Role for ' + user.email} defaultValue={user.role}>
+            {['CUSTOMER','AGENT','SUPERVISOR','ADMIN'].map(role => <option key={role}>{role}</option>)}
+          </select>
+          <button>Set role</button>
+        </form>)}
+      </section>
+    </fieldset>
+  </main>
+}
+
+export function Analytics() {
+  const summary = useResource<Record<string,number>>('/analytics/summary')
+  return <main className="dashboard">
+    <h2>Support metrics</h2>
+    {summary.error && <p role="alert">{summary.error.message}</p>}
+    <div className="grid sm:grid-cols-3 gap-2">
+      {Object.entries(summary.data || {}).map(([name, value]) => <section className="panel" key={name}>
+        <h3 className="capitalize">{name.replace(/_/g,' ').replace(/[A-Z]/g,' $&')}</h3>
+        <strong className="text-3xl">{value}</strong>
+      </section>)}
+    </div>
+  </main>
+}
+
+export function Feedback({ id }: { id: string }) {
+  const rate = useMutation({ mutationFn:(rating: number) => api('/conversations/' + id + '/feedback',{rating}) })
+  return <div className="text-center text-sm">
+    {rate.isSuccess ? 'Thanks for your feedback!' : <>
+      Rate your support
+      {[1,2,3,4,5].map(n => <button key={n} className="p-2" disabled={rate.isPending} onClick={() => rate.mutate(n)}>{n}</button>)}
+      {rate.error && <p role="alert">{rate.error.message}</p>}
+    </>}
+  </div>
+}
