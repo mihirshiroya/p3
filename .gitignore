@@ -6,3 +6,4 @@
 **/*.trace.db
 .idea/
 backend/.mvn/maven.config
+backend/.mvn/jvm.config
