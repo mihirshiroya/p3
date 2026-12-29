@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+if [[ -d /workspace/tools/jdk ]]; then
+  export JAVA_HOME=/workspace/tools/jdk PATH=/workspace/tools/apache-maven-3.9.11/bin:/workspace/tools/jdk/bin:$PATH
+fi
+if [[ "${1:-}" == postgres ]]; then
+  docker compose up -d --wait
+  export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/resolve SPRING_DATASOURCE_USERNAME=postgres SPRING_DATASOURCE_PASSWORD=local
+else
+  export SPRING_DATASOURCE_URL="jdbc:h2:file:$PWD/backend/resolve;MODE=PostgreSQL"
+fi
+(cd frontend && npm ci && exec npm run dev) &
+ui=$!
+trap 'kill "$ui" 2>/dev/null || true' EXIT
+cd backend
+mvn spring-boot:run
