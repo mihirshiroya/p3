@@ -1,3 +1,4 @@
+import { Orders } from "./Orders"
 import { Chat } from "./Chat"
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router'
@@ -71,12 +72,13 @@ export default function App() {
   return <div className="shell">
     <header>
       <Brand />
-      <nav><NavLink to="/">Support</NavLink></nav>
+      <nav><NavLink to="/">Support</NavLink>{user.role === "CUSTOMER" && <NavLink to="/orders">Orders</NavLink>}</nav>
       <span className="ml-auto hidden sm:block truncate">{user.email} · {user.role.toLowerCase()}</span>
       <button onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={18}/></button>
     </header>
     {error && <p role="alert">{error}</p>}
     <Routes>
+      {user.role === "CUSTOMER" && <Route path="/orders" element={<Orders />} />}
       <Route path="/" element={<Chat />} />
       <Route path="*" element={<Navigate replace to="/" />} />
     </Routes>

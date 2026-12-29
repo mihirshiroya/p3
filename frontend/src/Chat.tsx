@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, Headphones, MessageCircle, Plus, Sparkles } from 'lucide-react'
 import { api, request } from './api'
 
-type Message = { sender: 'AI' | 'CUSTOMER' | 'AGENT'; seq: number; content: string }
+type Message = { sender: 'AI' | 'CUSTOMER' | 'AGENT'; seq: number; content: string; confirmation?: string }
 type Conversation = { id: string; messages: Message[] }
 
 function useStream(id: string) {
@@ -87,6 +87,8 @@ export function Thread({ id, staff = false, readOnly = false, onCreated }: {
       {messages.map(m => <article className={(m.sender === 'CUSTOMER') !== staff ? 'mine' : ''} key={m.seq}>
         <small>{m.sender === 'CUSTOMER' ? 'Customer' : m.sender === 'AI' ? 'ResolveAI' : 'Support agent'}</small>
         <p>{m.content}</p>
+        {!staff && m.confirmation && m === messages.at(-1) && <button className="primary mt-2"
+          disabled={send.isPending} onClick={() => send.mutate('CONFIRM ' + m.confirmation)}>Confirm action</button>}
       </article>)}
       {send.isPending && <div role="status">{staff ? 'Sending…' : 'Working on your request…'}</div>}
       <div ref={end} />

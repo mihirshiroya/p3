@@ -72,3 +72,6 @@ article.mine { align-self:end }
   .thread { padding:0 .7rem .7rem }
   .transcript { padding:.5rem }
 }
+.dashboard { width:min(100%,62rem); margin:0 auto; padding:1.5rem; overflow:auto }
+.panel { margin:1rem 0; border:1px solid var(--line); background:white; padding:1rem; border-radius:1rem; display:grid; gap:.75rem }
+.panel input[type=file]::file-selector-button { color:var(--brand); margin-right:1rem; cursor:pointer }

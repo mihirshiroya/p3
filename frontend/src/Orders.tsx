@@ -1,0 +1,38 @@
+import { Package } from 'lucide-react'
+import { useQuery, useMutation } from '@tanstack/react-query'
+import { api } from './api'
+
+type Order = { id: string; amount: number; status: string; address: string }
+
+function OrderCard({ order }: { order: Order }) {
+  const upload = useMutation({
+    mutationFn: (form: FormData) => api('/orders/' + order.id + '/evidence', form),
+  })
+  return <section className="panel">
+    <h3 className="flex items-center gap-2"><Package size={20}/>Order #{order.id}</h3>
+    <p>{order.status} · ₹{order.amount.toLocaleString('en-IN')}</p>
+    <p>{order.address}</p>
+    <form onSubmit={e => {
+      e.preventDefault()
+      upload.mutate(new FormData(e.currentTarget))
+    }}>
+      <label>Damage photo (JPEG or PNG, up to 3 MB)
+        <input type="file" name="file" accept="image/jpeg,image/png" required onChange={() => upload.reset()}/>
+      </label>
+      <button disabled={upload.isPending || upload.isSuccess}>Upload evidence</button>
+      {upload.isSuccess && <p role="status">Attached to order #{order.id}. Mention this order in chat to request help.</p>}
+      {upload.error && <p role="alert">{upload.error.message}</p>}
+    </form>
+  </section>
+}
+
+export function Orders() {
+  const orders = useQuery({ queryKey: ['orders'], queryFn: () => api<Order[]>('/orders') })
+  return <main className="dashboard">
+    <h2>My orders</h2>
+    {orders.error && <p role="alert">{orders.error.message}</p>}
+    {orders.isLoading && <p>Loading orders…</p>}
+    {orders.data?.length === 0 && <p>No orders yet.</p>}
+    {orders.data?.map(order => <OrderCard key={order.id} order={order}/>)}
+  </main>
+}
