@@ -25,9 +25,8 @@ record Pipeline(JdbcTemplate db,Classifier classifier,Policy policy,Knowledge kn
             if(saved.isEmpty()) return new Reply("This confirmation is no longer active.");
             intent=saved.getFirst();
         } else {
-            if(attempts>0 && text.matches("[#0-9 ,.₹]+|(?i:INR|order) [0-9,.]+"))
-                text=db.queryForObject("select context_text from conversations where id=?",String.class,id)+" "+text;
-            intent=classifier.classify(text);
+            if(attempts>0) text=classifier.clarify(db.queryForObject("select context_text from conversations where id=?",String.class,id),text);
+            intent=classifier.classify(id,text);
         }
         db.update("delete from proposals where chat=?",id);
         var decision=policy.decide(intent,attempts);
