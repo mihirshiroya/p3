@@ -28,6 +28,16 @@ class OrderApi {
         return orders.find(user.getName(), id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
     }
 
+    @GetMapping("/{id}/payment")
+    Orders.Payment payment(Principal user, @PathVariable String id) {
+        return orders.payment(user.getName(), id);
+    }
+
+    @GetMapping("/{id}/actions")
+    Map<String, String> receipt(Principal user, @PathVariable String id, @RequestHeader("Idempotency-Key") String key) {
+        return Map.of("result", orders.receipt(user.getName(), id, key));
+    }
+
     record Action(String action, BigDecimal amount, String address, boolean confirmed) {}
 
     @PostMapping("/{id}/actions")

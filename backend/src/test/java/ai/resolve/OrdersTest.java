@@ -28,7 +28,7 @@ class OrdersTest {
         var ds = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
         transaction = new TransactionTemplate(new DataSourceTransactionManager(ds));
         db = new JdbcTemplate(ds);
-        db.execute("create table users(email varchar(320) primary key)");
+        db.execute("create table users(email varchar(320) primary key, password_hash varchar(100), role varchar(20))");
         db.update("insert into users(email) values('alice'),('bob')");
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V4__orders.sql")).execute(ds);
         orders = new Orders(db, "none", Optional.empty());
@@ -81,5 +81,37 @@ class OrdersTest {
             var error = assertThrows(ResponseStatusException.class, () -> provider.list("bob"));
             assertEquals(fault.equals("timeout") ? GATEWAY_TIMEOUT : BAD_GATEWAY, error.getStatusCode());
         }
+    }
+
+    @Test
+    void unknownOutcomeIsReconciledAndRetriesReadTheLedgerEvenDuringOutages() {
+        var timeout = new OrderApi(new Orders(db, "payment-timeout", Optional.empty()));
+        var action = new OrderApi.Action("REFUND", BigDecimal.valueOf(500), null, true);
+        assertEquals("SETTLED", timeout.payment(() -> "alice", "1001").status());
+        var original = timeout.act(() -> "alice", "1001", "retry", action);
+        var failed = new OrderApi(new Orders(db, "fail", Optional.empty()));
+        assertEquals(original, failed.act(() -> "alice", "1001", "retry", action));
+        assertEquals(original, failed.receipt(() -> "alice", "1001", "retry"));
+        assertThrows(ResponseStatusException.class, () -> failed.receipt(() -> "bob", "1001", "retry"));
+        assertThrows(ResponseStatusException.class, () -> failed.receipt(() -> "alice", "1002", "retry"));
+        assertEquals("PARTIALLY_REFUNDED", failed.payment(() -> "alice", "1001").status());
+        assertEquals(1, db.queryForObject("select count(*) from refunds", Integer.class));
+        var unavailable = new OrderApi(new Orders(db, "payment-fail", Optional.empty()));
+        assertThrows(ResponseStatusException.class, () -> unavailable.act(() -> "bob", "1001", "a", action));
+        assertEquals("SETTLED", unavailable.payment(() -> "bob", "1001").status());
+        assertThrows(ResponseStatusException.class, () -> unavailable.receipt(() -> "bob", "1001", "a"));
+    }
+
+    @Test
+    void demoSeedIsExplicitAndDoesNotOverwriteExistingData() {
+        var seed = new DemoCustomer(db, orders, "mock@example.test", UUID.randomUUID().toString());
+        seed.run(null);
+        var hash = db.queryForObject("select password_hash from users where email='mock@example.test'", String.class);
+        assertTrue(hash.startsWith("$2"));
+        seed.run(null);
+        assertEquals(hash, db.queryForObject("select password_hash from users where email='mock@example.test'", String.class));
+        assertEquals("REFUNDED", orders.payment("mock@example.test", "1004").status());
+        assertThrows(ResponseStatusException.class, () -> orders.payment("alice", "1004"));
+        assertEquals(1, db.queryForObject("select count(*) from refunds", Integer.class));
     }
 }
