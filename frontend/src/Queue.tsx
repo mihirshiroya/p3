@@ -1,3 +1,4 @@
+import {Review} from './TicketTools'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, request, useSession } from './api'
@@ -6,7 +7,7 @@ import { Thread } from './Chat'
 type Ticket = {
   id: string; conversationId: string; priority: string; summary: string
   reason: string; assignee?: string; due: string; status: string
-  responseDue: string; firstResponseAt?: string
+  tags?: string[]; responseDue: string; firstResponseAt?: string
   approvalId?: string; email: string; orderId?: string
 }
 
@@ -144,6 +145,7 @@ function Case({ ticket, now }: { ticket: Ticket; now: number }) {
         <button disabled={act.isPending || !reason.trim()} onClick={() => act.mutate('APPROVE')}>Approve</button>
         <button disabled={act.isPending || !reason.trim()} onClick={() => act.mutate('REJECT')}>Reject</button>
       </div>}
+      {mine && <Review id={ticket.id} tags={ticket.tags || []}/>}
       {act.error && <p role="alert">{act.error.message}</p>}
     </div>
     <Thread staff readOnly={!mine} id={String(ticket.conversationId)}/>
@@ -162,7 +164,7 @@ export function Queue() {
   const [filter, setFilter] = useState('')
   const queue = useQuery({ queryKey:['tickets'], queryFn: () => api<Ticket[]>('/tickets'), refetchInterval: 10000 })
   const overdue = queue.data?.filter(t => breached(t,now)).length || 0
-  const matches = queue.data?.filter(t => (!lateOnly || breached(t,now)) && [t.email,t.reason,t.priority,t.id,t.summary].join(' ').toLowerCase().includes(filter.toLowerCase()))
+  const matches = queue.data?.filter(t => (!lateOnly || breached(t,now)) && [t.email,t.reason,t.priority,t.id,t.summary,...(t.tags || [])].join(' ').toLowerCase().includes(filter.toLowerCase()))
   const current = matches?.find(t => t.id === selected) || matches?.[0]
   return <main className="workspace">
     <aside>
@@ -176,7 +178,7 @@ export function Queue() {
           <small className={breached(t,now) ? 'text-red-700' : ''}>
             #{t.id.slice(0,6)} · {t.priority} {breached(t,now) && '· Overdue'}
           </small>
-          <br/>{t.reason}<br/><small>{t.email}</small>
+          <br/>{t.reason} {t.tags?.join(' · ')}<br/><small>{t.email}</small>
         </span>
       </button>)}
     </aside>

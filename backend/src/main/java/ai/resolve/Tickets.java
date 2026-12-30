@@ -26,7 +26,7 @@ class Tickets {
 
     record Ticket(String id,String conversationId,String email,String priority,String summary,String reason,
                   String assignee,Instant due,String status,String orderId,BigDecimal amount,String approvalId,
-                  Instant responseDue,Instant firstResponseAt){}
+                  Instant responseDue,Instant firstResponseAt,List<String> tags){}
     private List<Ticket> active(String filter,Object... args){
         return db.query("""
             select t.*,c.email from tickets t join conversations c on t.chat=c.id
@@ -36,7 +36,8 @@ class Tickets {
                 Instant.ofEpochMilli(r.getLong("due")),r.getString("status"),r.getString("order_id"),
                 r.getBigDecimal("amount"),r.getBigDecimal("amount")==null?null:r.getString("id"),
                 Instant.ofEpochMilli(r.getLong("response_due")),
-                Optional.ofNullable(r.getObject("first_response_at",Long.class)).map(Instant::ofEpochMilli).orElse(null)),args);
+                Optional.ofNullable(r.getObject("first_response_at",Long.class)).map(Instant::ofEpochMilli).orElse(null),
+                r.getString("tags").isBlank()?List.of():List.of(r.getString("tags").split(","))),args);
     }
     @GetMapping("/tickets") List<Ticket> list(){return active("order by t.priority,t.due");}
     private Ticket lock(String id,String actor){
@@ -107,5 +108,54 @@ class Tickets {
         String result=approve?orders.execute(t.email(),t.orderId(),"REFUND",t.amount(),null,id,true):"Refund declined. "+vote.reason();
         db.update("update tickets set amount=null where id=?",id);
         notice(t,result,vote.decision());
+    }
+    record Tags(List<String> tags){}
+    record Canned(String id,String content){}
+    private Ticket mine(String id,String actor){
+        var ticket=lock(id,actor);
+        if(!actor.equals(ticket.assignee())) throw new ResponseStatusException(FORBIDDEN);
+        return ticket;
+    }
+
+    @PutMapping("/tickets/{id}/tags")
+    void tags(@PathVariable String id,@RequestBody Tags body,Authentication user){
+        mine(id,user.getName());
+        var tags=body.tags();
+        if(tags==null || tags.size()>8 || tags.stream().anyMatch(s->s==null || s.isBlank()
+                || s.length()>32 || s.contains(",") || s.chars().anyMatch(Character::isISOControl)))
+            throw new ResponseStatusException(BAD_REQUEST);
+        db.update("update tickets set tags=? where id=?",String.join(",",tags.stream().map(String::strip).distinct().toList()),id);
+    }
+
+    @PostMapping("/tickets/{id}/correction")
+    void correction(@PathVariable String id,@RequestBody Vote vote,Authentication user){
+        var ticket=mine(id,user.getName());
+        if(vote.decision()==null || !Set.of("RESOLVE","CLARIFY","ESCALATE","OUT_OF_SCOPE").contains(vote.decision()) ||
+            vote.reason()==null || vote.reason().isBlank() || vote.reason().length()>1000)
+            throw new ResponseStatusException(BAD_REQUEST);
+        db.update("insert into corrections(id,ticket,staff,decision,reason) values(?,?,?,?,?)",
+            UUID.randomUUID().toString(),id,user.getName(),vote.decision(),vote.reason());
+        db.update("insert into audit_log(chat,action,reason) values(?,?,?)",ticket.conversationId(),"CORRECTION",vote.decision());
+    }
+
+    @GetMapping("/tickets/replies")
+    List<Canned> replies(Authentication actor){
+        return db.query("select id,content from canned_replies where staff=? order by content",
+            (rs,i)->new Canned(rs.getString(1),rs.getString(2)),actor.getName());
+    }
+
+    @PostMapping("/tickets/replies")
+    Canned save(@RequestBody Canned body,Authentication actor){
+        if(body.content()==null || body.content().isBlank() || body.content().length()>2000)
+            throw new ResponseStatusException(BAD_REQUEST);
+        var reply=new Canned(UUID.randomUUID().toString(),body.content().strip());
+        db.update("insert into canned_replies(id,staff,content) values(?,?,?)",reply.id(),actor.getName(),reply.content());
+        return reply;
+    }
+
+    @DeleteMapping("/tickets/replies/{id}")
+    void delete(@PathVariable String id,Authentication actor){
+        if(db.update("delete from canned_replies where id=? and staff=?",id,actor.getName())!=1)
+            throw new ResponseStatusException(NOT_FOUND);
     }
 }

@@ -1,3 +1,4 @@
+import {Replies} from './TicketTools'
 import { Feedback } from './Admin'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -126,6 +127,7 @@ export function Thread({ id, staff = false, readOnly = false, onCreated, initial
       <button onClick={() => { remember(key); setPending(undefined); setError('') }}>Dismiss</button>
     </div>}
     {chat.error && <p role="alert">{chat.error.message}</p>}
+    {staff && !readOnly && <Replies text={text} draft={draft}/>}
     {!readOnly && <form className="composer" onSubmit={e => { e.preventDefault(); send(text) }}>
       <input ref={input} aria-label="Message" placeholder="Write a message…" value={text} maxLength={2000}
         onChange={e => setText(e.target.value)} />

@@ -1,3 +1,4 @@
+import {useState} from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
 
@@ -5,7 +6,7 @@ function useResource<T>(path: string) {
   return useQuery({queryKey: [path], queryFn: () => api<T>(path)})
 }
 
-type Policy = { humanOnly: boolean; version: number; autoLimit: number; supervisorLimit: number }
+type Policy = { riskKeywords?: string; humanOnly: boolean; version: number; autoLimit: number; supervisorLimit: number }
 type Intent = { code: string; enabled: boolean; requiredFields: string }
 type Document = { id: number; title: string }
 type User = { email: string; role: string }
@@ -35,11 +36,12 @@ export function Admin() {
         e.preventDefault()
         const fields = new FormData(e.currentTarget)
         update.mutate({path:'policies', data:{
-          version:rules.version, humanOnly:fields.has('humanOnly'),
+          version:rules.version, riskKeywords:fields.get("riskKeywords"), humanOnly:fields.has('humanOnly'),
           autoLimit:Number(fields.get('autoLimit')), supervisorLimit:Number(fields.get('supervisorLimit'))
         }})
       }}>
         <h3>Refund policy · version {rules.version}</h3>
+        <label>Risk keywords (comma-separated)<input name="riskKeywords" maxLength={500} defaultValue={rules.riskKeywords}/></label>
         <label>Automatic limit (INR)<input type="number" name="autoLimit" min="0" required defaultValue={rules.autoLimit}/></label>
         <label>Supervisor threshold (INR)<input type="number" name="supervisorLimit" min="0" required defaultValue={rules.supervisorLimit}/></label>
         <label className="flex"><input type="checkbox" name="humanOnly" defaultChecked={rules.humanOnly}/> Route all messages to people</label>
@@ -106,10 +108,14 @@ export function Analytics() {
 }
 
 export function Feedback({ id }: { id: string }) {
-  const rate = useMutation({ mutationFn:(rating: number) => api('/conversations/' + id + '/feedback',{rating}) })
+  const [thumbsUp,setThumbsUp] = useState<boolean>()
+  const rate = useMutation({ mutationFn:(rating: number) => api('/conversations/' + id + '/feedback',{rating,thumbsUp}) })
   return <div className="text-center text-sm">
     {rate.isSuccess ? 'Thanks for your feedback!' : <>
-      Rate your support
+      Helpful?
+      <button aria-pressed={thumbsUp === true} onClick={()=>setThumbsUp(true)}>Yes {thumbsUp === true && '✓'}</button>
+      <button aria-pressed={thumbsUp === false} onClick={()=>setThumbsUp(false)}>No {thumbsUp === false && '✓'}</button>
+      <span>Submit your rating</span>
       {[1,2,3,4,5].map(n => <button key={n} className="p-2" disabled={rate.isPending} onClick={() => rate.mutate(n)}>{n}</button>)}
       {rate.error && <p role="alert">{rate.error.message}</p>}
     </>}
