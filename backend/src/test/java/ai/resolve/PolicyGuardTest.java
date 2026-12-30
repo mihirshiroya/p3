@@ -21,7 +21,8 @@ class PolicyGuardTest {
         db.update("insert into users(email) values('alice')");
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V4__orders.sql"),
                 new ClassPathResource("db/migration/V5__scope.sql"),
-                new ClassPathResource("db/migration/V6__policy.sql")).execute(ds);
+                new ClassPathResource("db/migration/V6__policy.sql"),
+                new ClassPathResource("db/migration/V16__scope_history.sql")).execute(ds);
         var scope = new ScopeRegistry(db);
         var policy = new Policy(db, scope);
         var orders = new Orders(db, "none", Optional.of(new PolicyGuard(policy)));

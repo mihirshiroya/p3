@@ -1,6 +1,9 @@
 package ai.resolve;
 
 import java.math.BigDecimal;
+import java.text.Normalizer;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.*;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -19,19 +22,42 @@ class Policy {
         this.registry = registry;
     }
 
-    record Rules(BigDecimal autoLimit, BigDecimal supervisorLimit, boolean humanOnly, int version) {
+    record Rules(BigDecimal autoLimit, BigDecimal supervisorLimit, boolean humanOnly, int version,
+                 String riskKeywords) {
+        Rules(BigDecimal autoLimit, BigDecimal supervisorLimit, boolean humanOnly, int version) {
+            this(autoLimit, supervisorLimit, humanOnly, version, null);
+        }
+
+        boolean flags(String text) {
+            if (riskKeywords == null || riskKeywords.isBlank() || text == null) return false;
+            String normalized = normalize(text);
+            return Arrays.stream(riskKeywords.split(",")).map(Policy::normalize)
+                    .filter(k -> !k.isEmpty()).anyMatch(normalized::contains);
+        }
+
         private static boolean valid(BigDecimal n) {
             return n != null && n.signum() >= 0 && n.scale() <= 2 && n.compareTo(BigDecimal.TEN.pow(12)) < 0;
         }
     }
 
+    private static String normalize(String value) {
+        return Normalizer.normalize(value, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)
+                .replaceAll("\\p{Cf}", "").replaceAll("\\s+", " ").strip();
+    }
+
+    private static Rules read(ResultSet rs, int row) throws SQLException {
+        return new Rules(rs.getBigDecimal("auto_limit"), rs.getBigDecimal("supervisor_limit"),
+                rs.getBoolean("human_only"), rs.getInt("version"), rs.getString("risk_keywords"));
+    }
+
     @GetMapping
     Rules current() {
-        return jdbc.queryForObject("""
-                select auto_limit, supervisor_limit, human_only, version
-                from policies order by version desc limit 1
-                """, (rs, n) -> new Rules(rs.getBigDecimal(1), rs.getBigDecimal(2),
-                rs.getBoolean(3), rs.getInt(4)));
+        return jdbc.queryForObject("select * from policies order by version desc limit 1", Policy::read);
+    }
+
+    @GetMapping("/history")
+    List<Rules> history() {
+        return jdbc.query("select * from policies order by version desc", Policy::read);
     }
 
     @PutMapping
@@ -40,18 +66,30 @@ class Policy {
                 request.autoLimit().compareTo(request.supervisorLimit()) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid refund limits");
         }
-        if (request.version() != current().version()) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        var previous = current();
+        if (request.version() != previous.version()) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        String keywords = Objects.requireNonNullElse(request.riskKeywords(), previous.riskKeywords());
+        if (keywords.length() > 500) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         try {
-            jdbc.update("insert into policies(version,auto_limit,supervisor_limit,human_only) values(?,?,?,?)",
-                    request.version()+1, request.autoLimit(), request.supervisorLimit(), request.humanOnly());
+            jdbc.update("""
+                    insert into policies(version,auto_limit,supervisor_limit,human_only,risk_keywords)
+                    values(?,?,?,?,?)
+                    """, request.version()+1, request.autoLimit(), request.supervisorLimit(), request.humanOnly(), keywords);
         } catch (DuplicateKeyException conflict) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        return current();
+        return jdbc.queryForObject("select * from policies where version=?", Policy::read, request.version()+1);
     }
 
     Decision decide(Intent in, int clarifyCount) {
-        return evaluate(in, clarifyCount, current(), registry.list());
+        return decide(in, clarifyCount, null);
+    }
+
+    Decision decide(Intent in, int clarifyCount, String message) {
+        var rules = current();
+        if (!in.wantsHuman() && (rules.flags(message) || rules.flags(in.address())))
+            return new Decision("ESCALATE", "RISK", rules.version());
+        return evaluate(in, clarifyCount, rules, registry.list());
     }
 
     static Decision evaluate(Intent in, int clarifyCount, Rules rules, List<ScopeRegistry.Scope> scopes) {

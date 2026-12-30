@@ -14,6 +14,7 @@ record Pipeline(JdbcTemplate db,Classifier classifier,Policy policy,Knowledge kn
                 Orders orders,Optional<Escalation> desk) implements Assistant {
 
     public Reply respond(String id,String email,String text){
+        long started=System.nanoTime();
         boolean confirming=text.startsWith("CONFIRM ");
         String key=confirming?text.substring(8):UUID.randomUUID().toString();
         int attempts=db.queryForObject("select attempts from conversations where id=?",Integer.class,id);
@@ -29,7 +30,7 @@ record Pipeline(JdbcTemplate db,Classifier classifier,Policy policy,Knowledge kn
             intent=classifier.classify(id,text);
         }
         db.update("delete from proposals where chat=?",id);
-        var decision=policy.decide(intent,attempts);
+        var decision=policy.decide(intent,attempts,text);
         boolean clarify=decision.action().equals("CLARIFY");
         db.update("update conversations set attempts=?,context_text=? where id=?",clarify?attempts+1:0,clarify?text:null,id);
         String reason=decision.reason();
@@ -56,8 +57,8 @@ record Pipeline(JdbcTemplate db,Classifier classifier,Policy policy,Knowledge kn
             desk.ifPresent(d->d.open(id,intent,why,confirming && approval));
             reply=new Reply("A support specialist will review this conversation. You can add details here.");
         }
-        db.update("insert into audit_log(chat,action,reason,version) values(?,?,?,?)",id,
-            reply.confirmation()!=null?"CONFIRM":!reason.equals(decision.reason())?"ESCALATE":decision.action(),reason,decision.version());
+        db.update("insert into audit_log(chat,action,reason,version,model,prompt,elapsed_ms) values(?,?,?,?,?,?,?)",id,
+            reply.confirmation()!=null?"CONFIRM":!reason.equals(decision.reason())?"ESCALATE":decision.action(),reason,decision.version(),classifier.model,Classifier.PROMPT_VERSION,(System.nanoTime()-started)/1000000);
         return reply;
     }
 
