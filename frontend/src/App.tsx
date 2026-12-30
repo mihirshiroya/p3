@@ -15,10 +15,12 @@ function Brand() {
   return <strong className="brand"><Layers size={32} />ResolveAI</strong>
 }
 
+const tabId = crypto.randomUUID()
+
 function notifyOtherTabs() {
   if (typeof BroadcastChannel !== 'undefined') {
     const channel = new BroadcastChannel('resolveai-auth')
-    channel.postMessage('changed')
+    channel.postMessage(tabId)
     channel.close()
   }
 }
@@ -79,7 +81,8 @@ export default function App() {
     refresh().catch(() => setError('Could not restore your session. Check your connection.')).finally(() => setBusy(false))
     if (typeof BroadcastChannel === 'undefined') return
     const channel = new BroadcastChannel('resolveai-auth')
-    channel.onmessage = () => {
+    channel.onmessage = event => {
+      if (event.data === tabId) return
       useSession.setState({ user: undefined })
       setError('Your session changed in another tab. Please sign in again.')
     }
