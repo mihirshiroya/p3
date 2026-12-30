@@ -89,6 +89,16 @@ curl -fsS http://127.0.0.1:8181/api/v1/health
 
 ## Operating limits
 
-Use synthetic data on a private development machine. This is a single-instance demo. The signing key is generated per process, SSE and WebSocket updates are process-local, and the default classifier and feature embeddings run locally. The browser displays completed replies. No live payment provider is connected.
+Use synthetic data on a private development machine. This is a single-instance demo. Without RESOLVE_SIGNING_KEY the signing key is generated per process, SSE and WebSocket updates are process-local, and the default classifier and feature embeddings run locally. The browser streams committed replies in fragments and reconciles them with saved history. No live payment provider is connected.
 
 Before public deployment, provision private managed PostgreSQL with pgvector, Redis and secret storage. Replace local credentials, terminate TLS, require secure cookies, configure trusted proxy forwarding, persist and rotate signing keys, and isolate database roles for migrations and append-only auditing. Define retention and account recovery, validate backups by restoring them, instrument request latency and queue lag, and alert on failed deliveries and overdue tickets. Verify model privacy, latency, cost, release quality and concurrency with representative traffic. No AWS resources are provisioned by these commands.
+
+### Operations and audit
+
+Run `scripts/backup-check` with Compose PostgreSQL running. It restores a logical backup into a fresh scratch database, checks migrations and messages, then removes that scratch database. It does not retain a backup.
+
+The optional [CloudFormation stack](deploy/database.json) provisions private encrypted PostgreSQL with a managed master credential, 14 days of backups and a low-storage alarm. It incurs charges. Supply private subnets in two availability zones, a security group permitting PostgreSQL only from the application tier and an SNS topic ARN. Validate in the target region before use. Create a separate runtime role, enable pgvector with migration credentials, configure JDBC with verify-full and the RDS trust chain, and inject the runtime password from Secrets Manager. Set RESOLVE_SIGNING_KEY to a securely generated base64-encoded 32-byte secret shared by API instances.
+
+The packaged nginx proxy logs request IDs, duration, method and status. For distributed tracing attach the OpenTelemetry Java agent to the API process and route OTLP to a private collector. No collector or AWS resources have been deployed.
+
+See [order simulation](backend/ORDERS.md), [model limits](docs/model-guard.md) and [container tests](backend/EVENTS.md).

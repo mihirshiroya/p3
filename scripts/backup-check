@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Restore a transactionally consistent logical backup into a fresh scratch database.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scratch=verify_$(date +%s)_$$
+db() { docker compose exec -T db "$@"; }
+db createdb -U postgres "$scratch"
+trap 'db dropdb -U postgres "$scratch"' EXIT
+db pg_dump -U postgres -Fc resolve | db pg_restore -U postgres --exit-on-error -d "$scratch"
+db psql -U postgres -d "$scratch" -v ON_ERROR_STOP=1 -c 'select count(*) as restored_migrations from flyway_schema_history where success' -c 'select count(*) as restored_messages from messages'

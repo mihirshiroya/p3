@@ -1,0 +1,40 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "ResolveAI private PostgreSQL with managed credentials and automated backups",
+  "Parameters": {
+    "PrivateSubnets": {"Type":"List<AWS::EC2::Subnet::Id>"},
+    "DatabaseGroup": {"Type":"AWS::EC2::SecurityGroup::Id"},
+    "AlarmTopic": {"Type":"String"}
+  },
+  "Resources": {
+    "Subnets": {
+      "Type":"AWS::RDS::DBSubnetGroup",
+      "Properties":{"DBSubnetGroupDescription":"ResolveAI private database","SubnetIds":{"Ref":"PrivateSubnets"}}
+    },
+    "Database": {
+      "Type":"AWS::RDS::DBInstance",
+      "DeletionPolicy":"Snapshot",
+      "UpdateReplacePolicy":"Snapshot",
+      "Properties":{
+        "DBInstanceClass":"db.t4g.small","Engine":"postgres","EngineVersion":"17",
+        "DBName":"resolve","MasterUsername":"resolveowner","ManageMasterUserPassword":true,
+        "AllocatedStorage":"30","StorageType":"gp3","StorageEncrypted":true,
+        "PubliclyAccessible":false,"BackupRetentionPeriod":14,"CopyTagsToSnapshot":true,
+        "DBSubnetGroupName":{"Ref":"Subnets"},"VPCSecurityGroups":[{"Ref":"DatabaseGroup"}]
+      }
+    },
+    "SpaceAlarm": {
+      "Type":"AWS::CloudWatch::Alarm",
+      "Properties":{
+        "Namespace":"AWS/RDS","MetricName":"FreeStorageSpace","Statistic":"Minimum",
+        "Dimensions":[{"Name":"DBInstanceIdentifier","Value":{"Ref":"Database"}}],
+        "Threshold":5368709120,"Period":300,"EvaluationPeriods":2,
+        "ComparisonOperator":"LessThanThreshold","AlarmActions":[{"Ref":"AlarmTopic"}]
+      }
+    }
+  },
+  "Outputs":{
+    "Endpoint":{"Value":{"Fn::GetAtt":["Database","Endpoint.Address"]}},
+    "CredentialArn":{"Value":{"Fn::GetAtt":["Database","MasterUserSecret.SecretArn"]}}
+  }
+}
