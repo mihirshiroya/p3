@@ -6,11 +6,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: bash -n dev && docker compose config --quiet
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '25', cache: maven}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: {node-version: '24'}
       - run: cd backend && mvn -B verify
       - run: cd frontend && npm ci && npm run build && npm test
@@ -19,14 +19,16 @@ jobs:
       - name: Exercise PostgreSQL, Redis and browser journeys
         run: |
           docker compose up -d --wait db redis
-          export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/resolve
+          export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/resolve
           export SPRING_DATASOURCE_USERNAME=postgres SPRING_DATASOURCE_PASSWORD=local
-          export RESOLVE_REDIS=redis://localhost:6379
+          export RESOLVE_REDIS=redis://127.0.0.1:6379
+          export SERVER_PORT=18080 API_TARGET=http://127.0.0.1:18080
           java -jar backend/target/resolve-1.0.0.jar > /tmp/support.log 2>&1 &
           api=$!
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:18080/api/v1/health || { grep -E "Caused by:|ERROR" /tmp/support.log | head -5 | sed "s/^/::error::/"; exit 1; }
           cd frontend
           node node_modules/vite/bin/vite.js &
           ui=$!
           trap 'kill "$api" "$ui" || true' EXIT
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:5173/api/v1/health || { tail -60 /tmp/support.log; exit 1; }
-          COMPOSE_FIXTURES=1 npm run e2e
+          COMPOSE_FIXTURES=1 npm run e2e -- --reporter=github
