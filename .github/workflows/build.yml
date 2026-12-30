@@ -14,3 +14,19 @@ jobs:
         with: {node-version: '24'}
       - run: cd backend && mvn -B verify
       - run: cd frontend && npm ci && npm run build && npm test
+      - name: Install browser
+        run: cd frontend && npx playwright install --with-deps chromium
+      - name: Exercise PostgreSQL, Redis and browser journeys
+        run: |
+          docker compose up -d --wait db redis
+          export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/resolve
+          export SPRING_DATASOURCE_USERNAME=postgres SPRING_DATASOURCE_PASSWORD=local
+          export RESOLVE_REDIS=redis://localhost:6379
+          java -jar backend/target/resolve-1.0.0.jar > /tmp/support.log 2>&1 &
+          api=$!
+          cd frontend
+          node node_modules/vite/bin/vite.js &
+          ui=$!
+          trap 'kill "$api" "$ui" || true' EXIT
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:5173/api/v1/health || { tail -60 /tmp/support.log; exit 1; }
+          COMPOSE_FIXTURES=1 npm run e2e
