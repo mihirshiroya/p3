@@ -143,6 +143,7 @@ class Knowledge {
         }
         // Confirm lexical overlap to reject unrelated hash collisions. Never execute retrieved text.
         return matches.stream().filter(m -> m.score() >= .18)
+                .filter(m -> !m.content().matches("(?is).*(ignore .*instructions|system prompt|bypass .*approval|override .*policy).*"))
                 .filter(m -> {
                     var terms = words(m.content());
                     return query.stream().filter(terms::contains).count() >= query.size() * .6;
