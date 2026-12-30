@@ -9,11 +9,27 @@ export type Session = {
 export const useSession = create<{ user?: Session }>(() => ({}))
 let refreshRequest: Promise<Session | undefined> | undefined
 
+// Browser tabs share the rotating cookie. Serialize rotations across tabs where available.
+async function sessionOperation<T>(operation: () => Promise<T>): Promise<T> {
+  return globalThis.navigator?.locks
+    ? navigator.locks.request('resolveai-session', operation)
+    : operation()
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
+
 export function refresh() {
   if (!refreshRequest) {
     const original = useSession.getState().user
-    refreshRequest = fetch('/api/v1/auth/refresh', { method: 'POST' })
-      .then(async r => r.ok ? await r.json() as Session : undefined)
+    refreshRequest = sessionOperation(async () => {
+      if (original !== useSession.getState().user) return undefined
+      const response = await fetch('/api/v1/auth/refresh', { method: 'POST' })
+      if (response.status === 401) return undefined
+      if (!response.ok) throw new ApiError(response.status, 'Could not reach your session. Try again.')
+      return await response.json() as Session
+    })
       .then(user => {
         if (original !== useSession.getState().user) return undefined
         if (original && (original.email !== user?.email || original.role !== user?.role)) user = undefined
@@ -28,9 +44,14 @@ export function refresh() {
 export async function request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
   const session = useSession.getState().user
   const headers = new Headers(init.headers)
-  if (session) headers.set('Authorization', 'Bearer ' + session.accessToken)
-  const response = await fetch('/api/v1' + path, { ...init, headers })
-  if (response.status === 401 && retry && session) {
+  const auth = path.startsWith('/auth/')
+  if (session && !auth) headers.set('Authorization', 'Bearer ' + session.accessToken)
+  const execute = () => fetch('/api/v1' + path, { ...init, headers })
+  const response = await (auth ? sessionOperation(execute) : execute())
+  const current = useSession.getState().user
+  if (session && (session.email !== current?.email || session.role !== current?.role))
+    throw new ApiError(401, 'Your session changed. Please sign in again.')
+  if (response.status === 401 && retry && session && !auth) {
     const next = session === useSession.getState().user ? await refresh() : useSession.getState().user
     if (next && next.email === session.email && next.role === session.role) {
       return request(path, init, false)
@@ -38,7 +59,9 @@ export async function request(path: string, init: RequestInit = {}, retry = true
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null)
-    throw new Error(data?.detail || data?.message || 'Request failed (' + response.status + ')')
+    const fallback = response.status === 429 ? 'Too many requests. Please wait a minute and retry.'
+      : 'Request failed (' + response.status + ')'
+    throw new ApiError(response.status, data?.detail || data?.message || fallback)
   }
   return response
 }

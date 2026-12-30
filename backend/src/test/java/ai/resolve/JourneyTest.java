@@ -30,6 +30,36 @@ class JourneyTest {
             "password",UUID.randomUUID().toString()),200)).get("accessToken").asString();
     }
 
+    HttpResponse<String> auth(String operation,String cookie,Object data,int expected) throws Exception {
+        var builder=HttpRequest.newBuilder(URI.create("http://localhost:"+port+"/api/v1/auth/"+operation))
+                .header("Content-Type","application/json");
+        if(cookie!=null) builder.header("Cookie",cookie);
+        var response=http.send(builder.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(data))).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(expected,response.statusCode(),operation);
+        return response;
+    }
+
+    @Test void rotationIsSingleUseAndLogoutRevokesOnlyThatLogin() throws Exception {
+        var credentials=Map.of("email",UUID.randomUUID()+"@example.org","password",UUID.randomUUID().toString());
+        var first=auth("register",null,credentials,200);
+        String cookie=first.headers().firstValue("Set-Cookie").orElseThrow();
+        assertTrue(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        String original=cookie.split(";")[0];
+        var rotated=auth("refresh",original,Map.of(),200);
+        var next=rotated.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+        assertNotEquals(original,next);
+        auth("refresh",original,Map.of(),401);
+        var second=auth("login",null,credentials,200);
+        String token=json.readTree(first.body()).get("accessToken").asString();
+        request("conversations",token,null,200);
+        auth("logout",next,Map.of(),200);
+        auth("refresh",next,Map.of(),401);
+        request("conversations",token,null,401);
+        request("conversations",json.readTree(rotated.body()).get("accessToken").asString(),null,401);
+        request("conversations",json.readTree(second.body()).get("accessToken").asString(),null,200);
+    }
+
     @Test void ownershipConfirmationAndConcurrentRetries() throws Exception {
         var customer=register();
         var other=register();

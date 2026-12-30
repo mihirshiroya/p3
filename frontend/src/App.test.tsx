@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 
 test('displays the support brand', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok:false}))
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok:false, status:401}))
   const page = render(<MemoryRouter><QueryClientProvider client={new QueryClient()}>
     <App />
   </QueryClientProvider></MemoryRouter>)

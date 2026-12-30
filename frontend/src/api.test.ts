@@ -31,3 +31,21 @@ test('expired writes cannot replay after a change in account', async () => {
   expect(fetcher.mock.calls).toHaveLength(2)
   expect(useSession.getState().user).toBeUndefined()
 })
+
+test('a temporary refresh outage leaves the session available for retry', async () => {
+  useSession.setState({user:customer})
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(null,{status:url.endsWith('/refresh') ? 503 : 401})))
+  await expect(api('/orders')).rejects.toMatchObject({status:503})
+  expect(useSession.getState().user).toEqual(customer)
+})
+
+test('logout uses the refresh cookie even after the bearer expires', async () => {
+  useSession.setState({user:customer})
+  const fetcher = vi.fn(async (_url: string, init: RequestInit) => {
+    expect(new Headers(init.headers).has('Authorization')).toBe(false)
+    return new Response(null,{status:204})
+  })
+  vi.stubGlobal('fetch', fetcher)
+  await api('/auth/logout', {})
+  expect(fetcher.mock.calls).toHaveLength(1)
+})

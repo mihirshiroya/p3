@@ -9,23 +9,37 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { ArrowRight, Layers, LogOut, MessagesSquare, PackageCheck, UserRoundCheck } from 'lucide-react'
-import { type Session, api, refresh, useSession } from './api'
+import { type Session, ApiError, api, refresh, useSession } from './api'
 
 function Brand() {
   return <strong className="brand"><Layers size={32} />ResolveAI</strong>
 }
 
-function SignIn() {
+function notifyOtherTabs() {
+  if (typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel('resolveai-auth')
+    channel.postMessage('changed')
+    channel.close()
+  }
+}
+
+function SignIn({ warning }: { warning: string }) {
   const [create, setCreate] = useState(false)
   const { register, handleSubmit, formState, setError, clearErrors } = useForm<{ email: string; password: string }>()
   const submit = handleSubmit(async fields => {
     try {
       if (!z.email().safeParse(fields.email).success) throw Error('Please check your email address.')
-      let user = await api<Session>('/auth/' + (create ? 'register' : 'login'), fields)
-      if (create && !user?.accessToken) user = await api<Session>('/auth/login', fields)
+      if (new TextEncoder().encode(fields.password).length > 72)
+        throw Error('Password exceeds the 72-byte limit. Try fewer characters.')
+      const user = await api<Session>('/auth/' + (create ? 'register' : 'login'), fields)
+      notifyOtherTabs()
       useSession.setState({ user })
     } catch (error) {
-      setError('root', { message: (error as Error).message })
+      const status = error instanceof ApiError ? error.status : 0
+      const message = status === 401 ? 'Check your email and password.'
+        : status === 409 ? 'This address is registered. Try signing in.'
+        : (error as Error).message
+      setError('root', { message })
     }
   })
   return <main className="auth">
@@ -42,11 +56,13 @@ function SignIn() {
       <h2>{create ? 'Create your account' : 'Welcome back'}</h2>
       <p>{create ? 'Sign up for customer support.' : 'Sign in to your support workspace.'}</p>
       <label>Email address<input type="email" autoComplete="email" required {...register('email')} /></label>
-      <label>Password<input type="password" required minLength={create ? 8 : undefined}
+      <label>Password<input type="password" required minLength={8}
         autoComplete={create ? 'new-password' : 'current-password'} {...register('password')} /></label>
+      {create && <small>Use at least eight characters, up to 72 bytes.</small>}
+      {warning && <p role="alert">{warning}</p>}
       {formState.errors.root && <p role="alert">{formState.errors.root.message}</p>}
       <button disabled={formState.isSubmitting} className="primary">{create ? 'Create account' : 'Sign in'} <ArrowRight size={18}/></button>
-      <button type="button" onClick={() => { setCreate(!create); clearErrors() }}>
+      <button type="button" disabled={formState.isSubmitting} onClick={() => { setCreate(!create); clearErrors() }}>
         {create ? 'Already registered? Sign in' : 'New customer? Create an account'}
       </button>
     </form>
@@ -60,14 +76,22 @@ export default function App() {
   const navigate = useNavigate()
   const cache = useQueryClient()
   useEffect(() => {
-    refresh().catch(() => setError('Could not reach the server.')).finally(() => setBusy(false))
+    refresh().catch(() => setError('Could not restore your session. Check your connection.')).finally(() => setBusy(false))
+    if (typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('resolveai-auth')
+    channel.onmessage = () => {
+      useSession.setState({ user: undefined })
+      setError('Your session changed in another tab. Please sign in again.')
+    }
+    return () => channel.close()
   }, [])
-  useEffect(() => { if (!user) cache.clear() }, [user, cache])
+  useEffect(() => { if (!user) cache.clear(); else setError('') }, [user, cache])
   if (busy) return <div className="p-8"><Brand /></div>
-  if (!user) return <SignIn />
+  if (!user) return <SignIn warning={error} />
   async function logout() {
     try {
       await api('/auth/logout', {})
+      notifyOtherTabs()
       useSession.setState({ user: undefined })
       navigate('/')
     } catch { setError('Sign out failed. Please retry.') }

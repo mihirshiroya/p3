@@ -24,11 +24,29 @@ import static org.springframework.http.HttpStatus.*;
 @Configuration
 @EnableMethodSecurity
 class Security {
-    @Bean SecretKey key() throws Exception {
+    @Bean SecretKey key(@org.springframework.beans.factory.annotation.Value("${resolve.signing.key:}") String secret) throws Exception {
+        if(!secret.isBlank()){
+            byte[] key=Base64.getDecoder().decode(secret);
+            if(key.length!=32) throw new IllegalStateException("Configure a 32-byte base64 signing key");
+            return new javax.crypto.spec.SecretKeySpec(key,"HmacSHA256");
+        }
         var generator = KeyGenerator.getInstance("HmacSHA256");
         return generator.generateKey();
     }
-    @Bean JwtDecoder decoder(SecretKey key) { return NimbusJwtDecoder.withSecretKey(key).build(); }
+    @Bean JwtDecoder decoder(SecretKey key,JdbcTemplate db) {
+        var verifier=NimbusJwtDecoder.withSecretKey(key).build();
+        return token->{
+            var jwt=verifier.decode(token);
+            if(!active(db,jwt)) throw new BadJwtException("Session ended");
+            return jwt;
+        };
+    }
+
+    static boolean active(JdbcTemplate db,Jwt jwt){
+        return jwt.getExpiresAt()!=null && jwt.getExpiresAt().isAfter(Instant.now()) &&
+            !db.queryForList("select sid from sessions where sid=? and email=? and expires_at>?",
+                jwt.getClaimAsString("sid"),jwt.getSubject(),System.currentTimeMillis()).isEmpty();
+    }
     @Bean JwtEncoder encoder(SecretKey key) {
         return new NimbusJwtEncoder(new com.nimbusds.jose.jwk.source.ImmutableSecret<>(key));
     }
@@ -70,22 +88,26 @@ class Auth {
             if(hashes.isEmpty() || !passwords.matches(c.password(),hashes.getFirst()))
                 throw new ResponseStatusException(UNAUTHORIZED);
         }
-        return issue(email,req,res);
+        return issue(email,UUID.randomUUID().toString(),req,res);
     }
 
     @PostMapping({"/refresh","/logout"})
     Map<String,String> rotate(@CookieValue(defaultValue="") String refresh,HttpServletRequest req,HttpServletResponse res) {
         String hash=digest(refresh);
-        var emails=db.queryForList("select email from sessions where token=? and expires_at>? for update",
-            String.class,hash,System.currentTimeMillis());
+        var sessions=db.query("select email,sid from sessions where token=? and expires_at>? for update",
+            (rs,i)->new String[]{rs.getString(1),rs.getString(2)},hash,System.currentTimeMillis());
         db.update("delete from sessions where token=?",hash);
         if(req.getRequestURI().endsWith("/logout")){
             cookie(req,res,"",0);
             return Map.of();
         }
-        if(emails.isEmpty()) throw new ResponseStatusException(UNAUTHORIZED);
-        return issue(emails.getFirst(),req,res);
+        if(sessions.isEmpty()) throw new ResponseStatusException(UNAUTHORIZED);
+        var family=sessions.getFirst();
+        return issue(family[0],family[1]==null?UUID.randomUUID().toString():family[1],req,res);
     }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay=3600000)
+    void expireSessions(){ db.update("delete from sessions where expires_at<=?",System.currentTimeMillis()); }
 
     private String digest(String token){
         try {return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes()));}
@@ -95,13 +117,13 @@ class Auth {
         res.addHeader("Set-Cookie",ResponseCookie.from("refresh",value).httpOnly(true).secure(req.isSecure())
             .sameSite("Strict").path("/api/v1/auth").maxAge(seconds).build().toString());
     }
-    private Map<String,String> issue(String email,HttpServletRequest req,HttpServletResponse res){
+    private Map<String,String> issue(String email,String family,HttpServletRequest req,HttpServletResponse res){
         String role=db.queryForObject("select role from users where email=?",String.class,email);
         String token=UUID.randomUUID().toString();
         Instant now=Instant.now();
-        db.update("insert into sessions values(?,?,?)",digest(token),email,now.plusSeconds(604800).toEpochMilli());
+        db.update("insert into sessions(token,email,expires_at,sid) values(?,?,?,?)",digest(token),email,now.plusSeconds(604800).toEpochMilli(),family);
         cookie(req,res,token,604800);
-        var claims=JwtClaimsSet.builder().subject(email).issuedAt(now).expiresAt(now.plusSeconds(600)).id(UUID.randomUUID().toString()).build();
+        var claims=JwtClaimsSet.builder().subject(email).claim("sid",family).issuedAt(now).expiresAt(now.plusSeconds(600)).id(UUID.randomUUID().toString()).build();
         var header=JwsHeader.with(MacAlgorithm.HS256).build();
         return Map.of("accessToken",encoder.encode(JwtEncoderParameters.from(header,claims)).getTokenValue(),"email",email,"role",role);
     }
