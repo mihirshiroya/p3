@@ -83,3 +83,14 @@ aside input:not([type=checkbox]) { min-width:10rem }
   header nav { display:flex; order:3; width:100% }
   header nav a { flex:1 }
 }
+.breach, .target { display:inline-block; border-radius:.5rem; font-size:.8rem; padding:.25rem .5rem; font-weight:600 }
+.breach { background:#ffe9ec; color:#9c1f36 }
+.target { background:#e0f7ef; color:#075647 }
+aside button[aria-pressed=true] { background:#f1f4fa }
+.case .panel { overflow-anchor:none; padding:.85rem 1rem; gap:.4rem }
+.case .panel select { min-width:0 }
+@media(max-width:740px) {
+  .case .panel { margin:.5rem; max-height:32dvh }
+  aside button { flex-shrink:0; width:auto; max-width:14rem }
+  aside { align-items:center }
+}

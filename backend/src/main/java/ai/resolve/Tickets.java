@@ -25,7 +25,8 @@ class Tickets {
     }
 
     record Ticket(String id,String conversationId,String email,String priority,String summary,String reason,
-                  String assignee,Instant due,String status,String orderId,BigDecimal amount,String approvalId){}
+                  String assignee,Instant due,String status,String orderId,BigDecimal amount,String approvalId,
+                  Instant responseDue,Instant firstResponseAt){}
     private List<Ticket> active(String filter,Object... args){
         return db.query("""
             select t.*,c.email from tickets t join conversations c on t.chat=c.id
@@ -33,14 +34,38 @@ class Tickets {
             """+filter,(r,n)->new Ticket(r.getString("id"),r.getString("chat"),r.getString("email"),
                 r.getString("priority"),r.getString("summary"),r.getString("reason"),r.getString("assignee"),
                 Instant.ofEpochMilli(r.getLong("due")),r.getString("status"),r.getString("order_id"),
-                r.getBigDecimal("amount"),r.getBigDecimal("amount")==null?null:r.getString("id")),args);
+                r.getBigDecimal("amount"),r.getBigDecimal("amount")==null?null:r.getString("id"),
+                Instant.ofEpochMilli(r.getLong("response_due")),
+                Optional.ofNullable(r.getObject("first_response_at",Long.class)).map(Instant::ofEpochMilli).orElse(null)),args);
     }
     @GetMapping("/tickets") List<Ticket> list(){return active("order by t.priority,t.due");}
     private Ticket lock(String id,String actor){
+        // Take the conversation lock first, as in Chat.send, to serialize replies with reassignment.
+        db.queryForList("select id from conversations where id=(select chat from tickets where id=?) for update",id);
         Ticket t=active("and t.id=? for update",id).stream().findFirst().orElseThrow(()->new ResponseStatusException(NOT_FOUND));
         if(t.email().equals(actor)) throw new ResponseStatusException(FORBIDDEN);
         return t;
     }
+    @GetMapping("/tickets/staff")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
+    List<String> staff(){
+        return db.queryForList("select email from users where role in ('AGENT','SUPERVISOR','ADMIN') order by email",String.class);
+    }
+
+    record Assignment(String email){}
+    @PostMapping("/tickets/{id}/reassign")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
+    void reassign(@PathVariable String id,@RequestBody Assignment input,Authentication user){
+        Ticket t=lock(id,user.getName());
+        String email=input.email();
+        if(email==null || email.equals(t.email()) || email.equals(t.assignee()) ||
+            db.queryForList("select email from users where email=? and role in ('AGENT','SUPERVISOR','ADMIN') for update",email).isEmpty())
+            throw new ResponseStatusException(BAD_REQUEST);
+        db.update("update tickets set status='CLAIMED',assignee=? where id=?",email,id);
+        db.update("update conversations set owner=? where id=?",email,t.conversationId());
+        notice(t,"A specialist has been assigned to your request.","REASSIGN");
+    }
+
     @PostMapping("/tickets/{id}/{operation:claim|release|resolve}")
     void act(@PathVariable String id,@PathVariable String operation,Authentication user){
         String actor=user.getName();
@@ -50,6 +75,7 @@ class Tickets {
             throw new ResponseStatusException(CONFLICT);
         db.update("update tickets set status=?,assignee=? where id=?",claim?"CLAIMED":"CLOSED",actor,id);
         db.update("update conversations set owner=? where id=?",claim?actor:null,t.conversationId());
+        if(!claim) db.update("update tickets set closed_at=? where id=?",System.currentTimeMillis(),id);
         notice(t,claim?"A specialist has joined.":operation.equals("release")?"AI support has resumed.":"Your case is resolved.",operation);
     }
     private void notice(Ticket t,String message,String action){
@@ -64,7 +90,7 @@ class Tickets {
     void vote(@PathVariable String id,@RequestBody Vote vote,Authentication user){
         String actor=user.getName();
         Ticket t=lock(id,actor);
-        if(t.amount()==null || vote.reason()==null || vote.reason().isBlank() || vote.reason().length()>1000 ||
+        if(t.amount()==null || vote.decision()==null || vote.reason()==null || vote.reason().isBlank() || vote.reason().length()>1000 ||
             !List.of("APPROVE","REJECT").contains(vote.decision())) throw new ResponseStatusException(BAD_REQUEST);
         int votes=db.queryForObject("select count(*) from approvals where ticket=?",Integer.class,id);
         boolean high=t.reason().equals("SUPERVISOR_REQUIRED") || t.amount().compareTo(policy.current().supervisorLimit())>0;
