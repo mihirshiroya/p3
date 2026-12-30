@@ -149,7 +149,7 @@ class Chat {
                 stream.send("refresh");
             } catch(Exception closed){
                 remove(change.chat(),subscriber);
-                stream.complete();
+                // The servlet container completes failed writes via AsyncListener.onError.
             }
         }
     }
