@@ -26,3 +26,9 @@ select id, attempts, due, dead_letter from outbox where published_at is null;
 ## Optional email
 
 Mail delivery requires both a Spring mail sender and an explicit comma-separated `RESOLVE_MAIL_RECIPIENTS` list of verified customer addresses. Use a local SMTP capture server for testing. Set `SPRING_MAIL_HOST` and `SPRING_MAIL_PORT` to the local server and configure SMTP connection, read and write timeouts in Spring mail properties. Ticket updates to listed recipients contain a generic sign-in prompt. SMTP failures leave delivery pending for another attempt. Leave the list empty to keep delivery disabled.
+
+## Delivery tests
+
+From backend run `mvn -Dresolve.containers=true -Dtest=DeliveryContainersTest,EventsTest test` with Docker available. The integration suite verifies that a failed publication and failed email remain pending, delivers them to isolated Kafka and Mailpit containers, checks topic and dead-letter contents, and shares Redis limits across two clients before exercising the offline fallback. The suite does not send external mail. Local SMTP uses only generated fixture addresses.
+
+Removing an address from the recipient list leaves its pending messages unsent. These rows do not block mail to other recipients. Re-enabling an address resumes pending delivery.

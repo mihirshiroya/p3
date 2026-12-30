@@ -78,4 +78,23 @@ class EventsTest {
         assertTrue(limiter.allow("b", 59000));
         assertTrue(limiter.allow("a", 60000));
     }
+
+    @Test void deactivatedRecipientsCannotStarveTheNextEligibleMessage() {
+        for (int i=0; i<12; i++)
+            db.update("insert into outbox(id,chat,seq,created,content,mail_due) values(?,'c',?,0,'old',0)", "old-"+i, i);
+        db.update("insert into users values('bob@example.test','unused','CUSTOMER')");
+        db.update("insert into conversations(id,email,owner) values('d','bob@example.test','QUEUE')");
+        db.update("insert into outbox(id,chat,seq,created,content,mail_due) values('new','d',1,0,'new',1)");
+        var sent = new ArrayList<String>();
+        var smtp = new org.springframework.mail.javamail.JavaMailSenderImpl() {
+            @Override public void send(org.springframework.mail.SimpleMailMessage... messages) {
+                for (var message : messages) sent.addAll(Arrays.asList(message.getTo()));
+            }
+        };
+        var worker = new OutboxDelivery(db,"",Optional.of(smtp),List.of("bob@example.test"));
+        worker.mail();
+        worker.mail();
+        assertEquals(List.of("bob@example.test"), sent);
+        assertEquals(12,db.queryForObject("select count(*) from outbox where mail_due is not null",Integer.class));
+    }
 }

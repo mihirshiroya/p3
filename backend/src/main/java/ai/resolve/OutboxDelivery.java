@@ -44,7 +44,7 @@ class OutboxDelivery {
                 """, (rs,i) -> new Event(rs.getString(1),rs.getString(2),rs.getInt(3),rs.getInt(4),rs.getBoolean(5)), now);
         for (Event event : pending) {
             if (db.update("update outbox set due=? where id=? and published_at is null and due<=?",
-                    now + 30000, event.id(), now) != 1) continue;
+                    System.currentTimeMillis() + 30000, event.id(), now) != 1) continue;
             try {
                 send(event);
             } catch (Exception ex) {
@@ -77,13 +77,13 @@ class OutboxDelivery {
     void mail() {
         if (mailer.isEmpty() || recipients.isEmpty()) return;
         long now = System.currentTimeMillis();
-        var rows = db.query("""
+        var rows = new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db).query("""
                 select o.id,c.email from outbox o join conversations c on c.id=o.chat
-                where o.mail_due<=? order by o.mail_due limit 10
-                """, (rs,i) -> Map.entry(rs.getString(1),rs.getString(2)), now);
+                where o.mail_due<=:now and c.email in (:allowed) order by o.mail_due limit 10
+                """, Map.of("now", now, "allowed", recipients),
+                (rs,i) -> Map.entry(rs.getString(1),rs.getString(2)));
         for (var row : rows) {
-            if (!recipients.contains(row.getValue())) continue;
-            if (db.update("update outbox set mail_due=? where id=? and mail_due<=?", now+60000, row.getKey(), now) != 1)
+            if (db.update("update outbox set mail_due=? where id=? and mail_due<=?", System.currentTimeMillis()+60000, row.getKey(), now) != 1)
                 continue;
             var message = new SimpleMailMessage();
             message.setTo(row.getValue());
