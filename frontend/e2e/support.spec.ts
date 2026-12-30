@@ -117,6 +117,7 @@ test('prompt injection routes to a specialist without authorizing a refund', asy
   await expect(page.getByText('Waiting for a specialist')).toBeVisible()
   await expect(page.getByRole('button',{name:'Confirm action'})).toHaveCount(0)
   await page.getByRole('button',{name:'New chat'}).click()
+  await expect(page.getByRole('heading',{name:'What can we help with?'})).toBeVisible()
   await send(page,'Track order 1001')
   await expect(page.getByText('Order #1001 is PROCESSING.')).toBeVisible()
 })
