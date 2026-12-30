@@ -92,6 +92,10 @@ export default function App() {
     try {
       await api('/auth/logout', {})
       notifyOtherTabs()
+      try {
+        for (const key of Object.keys(sessionStorage))
+          if (key.startsWith('pending-turn:')) sessionStorage.removeItem(key)
+      } catch { /* Browser storage disabled. */ }
       useSession.setState({ user: undefined })
       navigate('/')
     } catch { setError('Sign out failed. Please retry.') }

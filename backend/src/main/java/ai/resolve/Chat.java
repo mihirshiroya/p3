@@ -12,7 +12,9 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import static org.springframework.http.HttpStatus.*;
 
-record Change(String chat) {}
+record Change(String chat,int seq,String reply) {
+    Change(String chat){this(chat,0,null);}
+}
 record Reply(String content,String confirmation) {
     Reply(String content){this(content,null);}
 }
@@ -26,8 +28,9 @@ class Chat {
     private final JdbcTemplate db;
     private final Assistant assistant;
     private final ApplicationEventPublisher events;
-    private final Map<String,String> subscriptions=new ConcurrentHashMap<>();
-    private final Map<String,SseEmitter> streams=new ConcurrentHashMap<>();
+    private final Map<String,Set<Subscription>> streams=new ConcurrentHashMap<>();
+    private record Subscription(SseEmitter emitter,boolean customer,org.springframework.security.oauth2.jwt.Jwt jwt){}
+    private record Fragment(int seq,String text){}
 
     Chat(JdbcTemplate db,Optional<Assistant> assistant,ApplicationEventPublisher events){
         this.db=db;
@@ -36,12 +39,23 @@ class Chat {
     }
 
     record Conversation(String id){}
-    record Message(String sender,int seq,String content,String confirmation){}
+    record Message(String sender,int seq,String content,String confirmation,String clientMessageId){}
     record Send(String clientMessageId,String content){}
     record Access(String email,String owner){}
 
-    @PostMapping Conversation create(Authentication user){
-        String id=UUID.randomUUID().toString();
+    record Start(UUID clientConversationId){}
+
+    @Transactional
+    @PostMapping Conversation create(Authentication user,@RequestBody(required=false) Start start){
+        String id=start!=null && start.clientConversationId()!=null
+            ? start.clientConversationId().toString() : UUID.randomUUID().toString();
+        // Serialize concurrent creation retries for this account, without revealing other owners.
+        db.queryForList("select email from users where email=? for update",user.getName());
+        var prior=db.queryForList("select email from conversations where id=?",String.class,id);
+        if(!prior.isEmpty()){
+            if(!prior.getFirst().equals(user.getName())) throw new ResponseStatusException(CONFLICT);
+            return new Conversation(id);
+        }
         db.update("insert into conversations(id,email,created) values(?,?,?)",id,user.getName(),System.currentTimeMillis());
         return new Conversation(id);
     }
@@ -59,9 +73,10 @@ class Chat {
     }
 
     @GetMapping("/{id}") Map<String,Object> read(@PathVariable String id,Authentication user){
-        access(id,user,false);
-        return Map.of("id",id,"messages",db.query("select * from messages where chat=? order by seq",
-            (rs,i)->new Message(rs.getString("sender"),rs.getInt("seq"),rs.getString("content"),rs.getString("confirmation")),id));
+        var access=access(id,user,false);
+        String owner=access.owner()==null?"AI":"QUEUE".equals(access.owner())?"QUEUE":"HUMAN";
+        return Map.of("id",id,"owner",owner,"messages",db.query("select * from messages where chat=? order by seq",
+            (rs,i)->new Message(rs.getString("sender"),rs.getInt("seq"),rs.getString("content"),rs.getString("confirmation"),rs.getString("client_id")),id));
     }
 
     @Transactional
@@ -72,33 +87,70 @@ class Chat {
         if(!customer && !user.getName().equals(a.owner())) throw new ResponseStatusException(FORBIDDEN);
         if(in.clientMessageId()==null || in.clientMessageId().isBlank() || in.clientMessageId().length()>128 ||
            in.content()==null || in.content().isBlank() || in.content().length()>4000) throw new ResponseStatusException(BAD_REQUEST);
-        if(!db.queryForList("select seq from messages where chat=? and client_id=?",id,in.clientMessageId()).isEmpty()) return;
+        var prior=db.queryForList("select content from messages where chat=? and client_id=?",String.class,id,in.clientMessageId());
+        if(!prior.isEmpty()){
+            if(!prior.getFirst().equals(in.content())) throw new ResponseStatusException(CONFLICT);
+            return;
+        }
         int seq=db.queryForObject("select count(*) from messages where chat=?",Integer.class,id)+1;
         db.update("insert into messages values(?,?,?,?,?,null)",id,seq,customer?"CUSTOMER":"AGENT",in.content(),in.clientMessageId());
         if(customer && a.owner()==null){
             var reply=assistant.respond(id,a.email(),in.content());
             db.update("insert into messages values(?,?,?,?,null,?)",id,seq+1,"AI",reply.content(),reply.confirmation());
-        }
-        events.publishEvent(new Change(id));
+            events.publishEvent(new Change(id,seq+1,reply.content()));
+        } else events.publishEvent(new Change(id));
     }
 
     @GetMapping("/{id}/stream")
     SseEmitter stream(@PathVariable String id,Authentication user) throws java.io.IOException {
-        access(id,user,false);
+        var access=access(id,user,false);
+        var jwt=(org.springframework.security.oauth2.jwt.Jwt)user.getPrincipal();
         var stream=new SseEmitter(60000L);
-        String key=UUID.randomUUID().toString();
-        subscriptions.put(key,id);
-        streams.put(key,stream);
-        stream.onCompletion(()->{streams.remove(key); subscriptions.remove(key);});
+        var subscriber=new Subscription(stream,user.getName().equals(access.email()),jwt);
+        stream.onCompletion(()->remove(id,subscriber));
+        stream.onTimeout(stream::complete);
+        streams.compute(id,(key,list)->{
+            if(list==null) list=ConcurrentHashMap.newKeySet();
+            list.add(subscriber);
+            return list;
+        });
         stream.send("refresh");
         return stream;
     }
 
-    @TransactionalEventListener void notifyClients(Change change){
-        streams.forEach((key,stream)->{
-            if(change.chat().equals(subscriptions.get(key))){
-                try {stream.send("refresh");} catch(Exception ignored){streams.remove(key);}
-            }
+    private void remove(String id,Subscription subscriber){
+        streams.computeIfPresent(id,(key,list)->{
+            list.remove(subscriber);
+            return list.isEmpty()?null:list;
         });
+    }
+
+    // Only committed customer replies carry content. Staff always reload through the access check.
+    @TransactionalEventListener void notifyClients(Change change){
+        for(var subscriber:streams.getOrDefault(change.chat(),Set.of())){
+            Thread.startVirtualThread(()->deliver(subscriber,change));
+        }
+    }
+
+    private void deliver(Subscription subscriber,Change change){
+        var stream=subscriber.emitter();
+        synchronized(stream){
+            try {
+                if(!Security.active(db,subscriber.jwt())) {
+                    stream.complete();
+                    return;
+                }
+                if(subscriber.customer() && change.reply()!=null){
+                    var words=java.util.regex.Pattern.compile("\\S+\\s*|\\s+").matcher(change.reply());
+                    while(words.find()){
+                        stream.send(SseEmitter.event().name("token").data(new Fragment(change.seq(),words.group())));
+                    }
+                }
+                stream.send("refresh");
+            } catch(Exception closed){
+                remove(change.chat(),subscriber);
+                stream.complete();
+            }
+        }
     }
 }
