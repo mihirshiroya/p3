@@ -1,3 +1,4 @@
+import {Link} from 'react-router'
 import { Package } from 'lucide-react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { api } from './api'
@@ -16,12 +17,13 @@ function OrderCard({ order }: { order: Order }) {
   })
   return <section className="panel">
     <h3 className="flex items-center gap-2"><Package size={20}/>Order #{order.id}</h3>
-    <p>{order.status} · ₹{order.amount.toLocaleString('en-IN')}</p>
+    <div className="introline"><em>{order.status.replaceAll('_',' ')}</em><strong>₹{order.amount.toLocaleString('en-IN')}</strong></div>
     <p>{order.address}</p>
     {checklist.error && <p role="alert">{checklist.error.message}</p>}
     {checklist.data && <p role="status">{checklist.data.complete ? 'Damage evidence complete'
       : 'For a damage claim, add photos of ' + checklist.data.missing.join(' and ').toLowerCase() + '.'}</p>}
-    <form className="grid gap-2" onSubmit={e => {
+    <Link className="order-link" to={'/?order='+encodeURIComponent(order.id)}>Ask about this order ↗</Link>
+    <form className="grid gap-2"  onSubmit={e => {
       e.preventDefault()
       upload.mutate(new FormData(e.currentTarget))
     }}>
@@ -49,6 +51,6 @@ export function Orders() {
     {orders.error && <p role="alert">{orders.error.message}</p>}
     {orders.isLoading && <p>Loading orders…</p>}
     {orders.data?.length === 0 && <p>No orders yet.</p>}
-    {orders.data?.map(order => <OrderCard key={order.id} order={order}/>)}
+    <div className="orders">{orders.data?.map(order => <OrderCard key={order.id} order={order}/>)}</div>
   </main>
 }

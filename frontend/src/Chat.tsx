@@ -34,7 +34,9 @@ export function Thread({ id, staff = false, readOnly = false, onCreated, initial
   const key = prefix + id
   const [pending, setPending] = useState<Turn | undefined>(() => restore(key) || initial)
   const [error, setError] = useState('')
-  const [text, setText] = useState('')
+  const [search]=useSearchParams()
+  const order=search.get('order')
+  const [text, setText] = useState(()=>!staff && !id && order && /^\d{1,18}$/.test(order)?'Track order '+order:'')
   const cache = useQueryClient()
   const end = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -48,7 +50,7 @@ export function Thread({ id, staff = false, readOnly = false, onCreated, initial
   const confirmed = !!pending && messages.some(m => m.clientMessageId === pending.clientMessageId)
   const last = messages.at(-1)
   const fragment = partial && partial.seq > (last?.seq || 0) && chat.data?.owner !== 'HUMAN' ? partial : undefined
-  useEffect(() => { end.current?.scrollIntoView?.({block:'nearest'}) }, [messages.length, pending, fragment])
+  useEffect(() => { const log=end.current?.parentElement; if(log) log.scrollTop=log.scrollHeight }, [messages.length, pending, fragment])
   const started = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (!pending) return
@@ -153,7 +155,7 @@ export function Chat() {
         <MessageCircle size={17}/> Chat #{String(c.id).slice(0,8)}
       </button>)}
     </aside>
-    <Thread key={id} id={id} initial={first.current?.id === id ? first.current.turn : undefined} onCreated={(chat, turn) => {
+    <Thread key={id || params.get('order') || ''} id={id} initial={first.current?.id === id ? first.current.turn : undefined} onCreated={(chat, turn) => {
       first.current = {id:chat, turn}
       setParams({chat})
     }} />

@@ -140,3 +140,14 @@ test('replay a confirmed refund after a lost response without duplicate settleme
   await expect(page.getByText(/Order #1001: INR 500(?:\.00)? refunded\./)).toHaveCount(1)
   await expect(page.getByText('Action confirmed')).toHaveCount(1)
 })
+
+test('mobile quick search opens orders and drafts an editable tracking request',async ({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  await register(page)
+  await page.keyboard.press('Control+k')
+  await page.getByLabel('Quick search',{exact:true}).fill('Orders')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading',{name:'My orders'})).toBeVisible()
+  await page.getByText('Ask about this order',{exact:false}).first().click()
+  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Track order 1001')
+})

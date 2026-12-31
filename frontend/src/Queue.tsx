@@ -1,10 +1,13 @@
+import {useSearchParams} from "react-router"
+import {Charts,Pulse,levels,risk,useInsights} from "./Insights"
+import {CalendarDays, ArrowUpDown, Inbox, Search} from "lucide-react"
 import {Review} from './TicketTools'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, request, useSession } from './api'
 import { Thread } from './Chat'
 
-type Ticket = {
+export type Ticket = {
   id: string; conversationId: string; priority: string; summary: string
   reason: string; assignee?: string; due: string; status: string
   tags?: string[]; responseDue: string; firstResponseAt?: string
@@ -127,7 +130,7 @@ function Case({ ticket, now }: { ticket: Ticket; now: number }) {
   })
   return <div className="case">
     <div className="panel">
-      <h3>{ticket.email} · {ticket.reason}</h3>
+      <h3>{ticket.email} · {ticket.reason.replaceAll("_"," ").toLowerCase()}</h3>
       <p>{ticket.summary}</p>
       <Sla ticket={ticket} now={now}/>
       <p>{ticket.status} · {ticket.assignee || 'Unassigned'} · Due {new Date(ticket.due).toLocaleString()}</p>
@@ -152,37 +155,61 @@ function Case({ ticket, now }: { ticket: Ticket; now: number }) {
   </div>
 }
 
-export function Queue() {
+export function Queue({inbox=false}:{inbox?:boolean}) {
   useLiveQueue()
   const [now, setNow] = useState(Date.now)
-  const [lateOnly, setLateOnly] = useState(false)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 10000)
     return () => clearInterval(timer)
   }, [])
   const [selected, select] = useState<string>()
-  const [filter, setFilter] = useState('')
-  const queue = useQuery({ queryKey:['tickets'], queryFn: () => api<Ticket[]>('/tickets'), refetchInterval: 10000 })
-  const overdue = queue.data?.filter(t => breached(t,now)).length || 0
-  const matches = queue.data?.filter(t => (!lateOnly || breached(t,now)) && [t.email,t.reason,t.priority,t.id,t.summary,...(t.tags || [])].join(' ').toLowerCase().includes(filter.toLowerCase()))
-  const current = matches?.find(t => t.id === selected) || matches?.[0]
-  return <main className="workspace">
-    <aside>
-      <input placeholder="Find a ticket" aria-label="Find a ticket" value={filter} onChange={e => setFilter(e.target.value)}/>
-      <button className="whitespace-nowrap" aria-pressed={lateOnly} onClick={() => setLateOnly(!lateOnly)}>
-        <span aria-live="polite" className={overdue ? 'breach' : 'target'}>{overdue} SLA breaches</span>
-        {lateOnly ? 'Show all' : 'Filter'}
-      </button>
-      {matches?.map(t => <button key={t.id} aria-current={current?.id === t.id} onClick={() => select(t.id)}>
-        <span className="truncate text-left">
-          <small className={breached(t,now) ? 'text-red-700' : ''}>
-            #{t.id.slice(0,6)} · {t.priority} {breached(t,now) && '· Overdue'}
-          </small>
-          <br/>{t.reason} {t.tags?.join(' · ')}<br/><small>{t.email}</small>
-        </span>
-      </button>)}
-    </aside>
-    {queue.error ? <p role="alert">{queue.error.message}</p> : current ? <Case key={current.id} ticket={current} now={now}/> :
-      <p className="m-auto">{queue.isLoading ? 'Checking queue…' : 'No matching tickets.'}</p>}
+  const [params,setParams]=useSearchParams()
+  const filter=params.get('q')||''
+  const user=useSession(s=>s.user)!
+  const data=useInsights()
+  const [tab,setTab]=useState('All')
+  const [urgent,setUrgent]=useState(false)
+  const queue=useQuery({queryKey:['tickets'],queryFn:()=>api<Ticket[]>('/tickets'),refetchInterval:10000})
+  const tickets=queue.data||[]
+  const matches=tickets.filter(t=>{
+    if(![t.email,t.reason,t.priority,t.id,t.summary,t.assignee,...(t.tags||[])].join(' ').toLowerCase().replaceAll('_',' ').includes(filter.trim().toLowerCase().replaceAll('_',' ')))return false
+    if(tab==='Mine')return t.assignee===user.email
+    if(tab==='Unassigned')return !t.assignee
+    if(tab==='Approvals')return !!t.approvalId
+    if(tab==='Late')return breached(t,now)
+    return tab==='All'||levels[risk(t,now)]===tab
+  })
+  const deadline=(t:Ticket)=>Date.parse(t.firstResponseAt?t.due:t.responseDue)
+  if(urgent)matches.sort((a,b)=>deadline(a)-deadline(b))
+  const current=matches.find(t=>t.id===selected)||matches[0]
+  const hour=new Date(now).getHours()
+  const name=user.email.split(/[.@]/)[0]
+  return <main className={'overview '+(inbox?'focused':'')}>
+    <div className="introline">
+      <div><h2>{inbox?'Team inbox':'Good '+(hour<12?'morning':hour<18?'afternoon':'evening')+', '+name[0].toUpperCase()+name.slice(1)}</h2>
+        <p>{tickets.length?'Here’s what’s waiting in your queue right now.':'Your queue is clear.'}</p></div>
+      <span><CalendarDays size={14}/>Today · {new Date(now).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</span>
+    </div>
+    {data.error&&<p role="alert">{data.error.message}</p>}
+    {!inbox&&<Pulse data={data} tickets={tickets} now={now} choose={i=>{setTab(levels[i]);setParams({})}}/>}
+    <div className="duo middle">
+      <section className="sheet feed">
+        <h3>Live queue <em>{matches.length}</em>
+          <button aria-pressed={urgent} onClick={()=>setUrgent(!urgent)}><ArrowUpDown size={13}/>{urgent?'Deadline first':'Priority first'}</button></h3>
+        <div className="ticketsearch"><Search size={14}/><input type="search" placeholder="Search tickets" aria-label="Find a ticket" value={filter} onChange={e=>setParams({q:e.target.value},{replace:true})}/></div>
+        <div className="views">{['All','Unassigned','Mine','Approvals','Late',...(levels.includes(tab)?[tab]:[])].map(label=>
+          <button key={label} aria-pressed={tab===label} onClick={()=>setTab(label)}>{label}</button>)}</div>
+        <div className="rows">{matches.map(t=><button key={t.id} aria-current={current?.id===t.id} onClick={()=>select(t.id)}>
+          <span>#{t.id.slice(0,6)} · {t.priority}</span>
+          <em className={'risk'+risk(t,now)}>{levels[risk(t,now)]}</em>
+          <b>{t.reason.replaceAll('_',' ').toLowerCase()}{t.orderId?' — Order #'+t.orderId:''}</b>
+          <span>{t.email} · {t.assignee?.split('@')[0]||'Unassigned'} {t.tags?.join(' · ')}</span>
+        </button>)}</div>
+      </section>
+      {queue.error?<p role="alert">{queue.error.message}</p>:current?<Case key={current.id} ticket={current} now={now}/>:
+        <div className="sheet blank"><Inbox/><p>{queue.isLoading?'Checking queue…':'No matching tickets.'}</p>
+        {(filter||tab!=='All')&&<button onClick={()=>{setTab('All');setParams({})}}>Clear filters</button>}</div>}
+    </div>
+    {!inbox&&<Charts data={data}/>}
   </main>
 }

@@ -1,18 +1,19 @@
+import {Frame, Mark} from './Frame'
 import { Updates } from "./Updates"
 import { Admin, Analytics } from "./Admin"
 import { Queue } from "./Queue"
 import { Orders } from "./Orders"
 import { Chat } from "./Chat"
 import { useEffect, useState } from 'react'
-import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router'
+import { Navigate, Route, Routes, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
-import { ArrowRight, Layers, LogOut, MessagesSquare, PackageCheck, UserRoundCheck } from 'lucide-react'
+import { ArrowRight, MessagesSquare, PackageCheck, UserRoundCheck } from 'lucide-react'
 import { type Session, ApiError, api, refresh, useSession } from './api'
 
 function Brand() {
-  return <strong className="brand"><Layers size={32} />ResolveAI</strong>
+  return <strong className="brand"><Mark/>ResolveAI</strong>
 }
 
 const tabId = crypto.randomUUID()
@@ -104,18 +105,10 @@ export default function App() {
     } catch { setError('Sign out failed. Please retry.') }
   }
   return <div className="shell">
-    <header>
-      <Brand />
-      <nav><NavLink to="/">{user.role === "CUSTOMER" ? "Support" : "Queue"}</NavLink>{user.role === "CUSTOMER" && <NavLink to="/orders">Orders</NavLink>}
-        {user.role !== "CUSTOMER" && <NavLink to="/metrics">Metrics</NavLink>}
-        {user.role === "ADMIN" && <NavLink to="/admin">Admin</NavLink>}
-        {user.role === "CUSTOMER" && <NavLink to="/updates">Updates</NavLink>}
-      </nav>
-      <span className="ml-auto hidden sm:block truncate">{user.email} · {user.role.toLowerCase()}</span>
-      <button onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={18}/></button>
-    </header>
+    <Frame logout={logout}/>
     {error && <p role="alert">{error}</p>}
     <Routes>
+      {user.role !== "CUSTOMER" && <Route path="/inbox" element={<Queue inbox/>} />}
       {user.role === "CUSTOMER" && <Route path="/updates" element={<Updates />} />}
       {user.role !== "CUSTOMER" && <Route path="/metrics" element={<Analytics />} />}
       {user.role === "ADMIN" && <Route path="/admin" element={<Admin />} />}

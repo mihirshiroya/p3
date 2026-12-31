@@ -1,3 +1,4 @@
+import {Charts,useInsights} from './Insights'
 import {useState} from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
@@ -12,6 +13,7 @@ type Document = { id: number; title: string }
 type User = { email: string; role: string }
 
 export function Admin() {
+  const [query,setQuery]=useState('')
   const cache = useQueryClient()
   const policy = useResource<Policy>('/admin/policies')
   const intents = useResource<Intent[]>('/admin/intents')
@@ -77,7 +79,8 @@ export function Admin() {
       </section>
       <section className="panel">
         <h3>Account roles</h3>
-        {users.data?.map(user => <form key={user.email} className="grid sm:grid-cols-3 gap-2 items-center" onSubmit={e => {
+        <input type="search" aria-label="Filter accounts" placeholder="Filter by email or role" value={query} onChange={e=>setQuery(e.target.value)}/>
+        {users.data?.filter(user=>(user.email+' '+user.role).toLowerCase().includes(query.toLowerCase())).map(user => <form key={user.email} className="grid sm:grid-cols-3 gap-2 items-center" onSubmit={e => {
           e.preventDefault()
           const role = new FormData(e.currentTarget).get('role')
           if (window.confirm('Set ' + user.email + ' to ' + role + '?')) update.mutate({path:'users',data:{email:user.email,role}})
@@ -94,14 +97,23 @@ export function Admin() {
 }
 
 export function Analytics() {
-  const summary = useResource<Record<string,number>>('/analytics/summary')
+  const data=useInsights()
+  const summary={data:data.stats,error:data.error}
+  function download(){
+    const csv=['Metric,Value',...Object.entries(summary.data||{}).map(([k,v])=>JSON.stringify(k)+','+v)].join('\n')
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}))
+    link.download='resolve-metrics.csv'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+  }
   return <main className="dashboard">
-    <h2>Support metrics</h2>
+    <div className="introline"><h2>Support metrics</h2><button className="primary" disabled={!summary.data} onClick={download}>Export CSV</button></div><Charts data={data}/>
     {summary.error && <p role="alert">{summary.error.message}</p>}
     <div className="grid sm:grid-cols-3 gap-2">
       {Object.entries(summary.data || {}).map(([name, value]) => <section className="panel" key={name}>
-        <h3 className="capitalize">{name.replace(/_/g,' ').replace(/[A-Z]/g,' $&')}</h3>
-        <strong className="text-3xl">{value}</strong>
+        <h3 className="capitalize">{name.replace(/_/g,' ').toLowerCase()}</h3>
+        <strong className="text-3xl">{value.toLocaleString('en-IN',{maximumFractionDigits:2})}</strong>
       </section>)}
     </div>
   </main>
